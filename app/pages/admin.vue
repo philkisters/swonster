@@ -1,6 +1,7 @@
 <template>
   <section class="admin-page">
     <header>
+      <button type="button" @click="navigateTo('/')">&lt; Start</button>
       <h1>Administration</h1>
       <p>Game analytics and configuration publishing</p>
     </header>

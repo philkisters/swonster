@@ -1,4 +1,5 @@
 import { getEnemyDefeatScore } from './config'
+import { isFrozen } from './freezing'
 import { isObstacle, OBSTACLE_HIT_DAMAGE } from './obstacles'
 import type { Direction, GameEvent, GameState, Monster } from './types'
 
@@ -44,7 +45,7 @@ function createAttacks(
 
   for (let attackerIndex = 0; attackerIndex < cells.length; attackerIndex++) {
     const attacker = cells[attackerIndex]
-    if (!attacker || attacker.hp <= 0 || isObstacle(attacker)) continue
+    if (!attacker || attacker.hp <= 0 || isObstacle(attacker) || isFrozen(attacker)) continue
 
     const targetIndex = getAdjacentIndex(attackerIndex, direction, width, height)
     if (targetIndex === null) continue
@@ -135,7 +136,13 @@ export function resolveCombat(state: GameState, direction: Direction): CombatRes
 
   for (const [targetIndex, activeAttack] of activeAttackByTarget) {
     const defender = activeResult.cells[targetIndex]
-    if (!defender || isObstacle(defender) || activeAttack.damage <= 0 || activeAttackers.has(targetIndex)) continue
+    if (
+      !defender
+      || isObstacle(defender)
+      || isFrozen(defender)
+      || activeAttack.damage <= 0
+      || activeAttackers.has(targetIndex)
+    ) continue
 
     const counterAttacker = activeResult.cells[activeAttack.attackerIndex]
     if (!counterAttacker) continue

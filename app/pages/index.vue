@@ -74,12 +74,19 @@
       </button>
     </template>
     <p v-if="error" class="game-menu-error" role="alert">{{ error }}</p>
+    <p v-if="adminAccessError" class="game-menu-error" role="alert">{{ adminAccessError }}</p>
+    <button v-if="isAdmin" type="button" class="game-menu-button-secondary" @click="router.push('/admin')">
+      Admin &gt;
+    </button>
   </section>
 </template>
 
 <script setup lang="ts">
+import { getApps } from 'firebase/app'
+import { getAuth } from 'firebase/auth'
 import type { AvailableConfig } from '~~/game/configValidation'
 import { selectGameMode } from '~/utils/gameModes'
+import { observeAdminAccess } from '~/utils/observeAdminAccess'
 
 const {
   username,
@@ -100,6 +107,22 @@ const configError = ref('')
 const configsLoading = ref(false)
 const hasActiveGame = ref(false)
 const activeGameError = ref('')
+const isAdmin = ref(false)
+const adminAccessError = ref('')
+let unsubscribeAuth: (() => void) | undefined
+let mounted = false
+
+function watchAdminAccess() {
+  const app = getApps()[0]
+  if (!mounted || unsubscribeAuth || !app) return
+  unsubscribeAuth = observeAdminAccess(getAuth(app), (allowed) => {
+    isAdmin.value = allowed
+    adminAccessError.value = ''
+  }, (cause) => {
+    console.error('Could not check admin access.', cause)
+    adminAccessError.value = 'Could not check admin access. Please reload the page.'
+  })
+}
 
 function startGame() {
   if (!ready.value) {
@@ -128,6 +151,7 @@ async function loadAvailableConfigs() {
 
 async function connectAndLoad() {
   await connect()
+  watchAdminAccess()
   if (ready.value) await Promise.all([loadAvailableConfigs(), loadActive()])
 }
 
@@ -142,7 +166,14 @@ async function loadActive() {
   }
 }
 
-onMounted(() => void connectAndLoad())
+onMounted(() => {
+  mounted = true
+  void connectAndLoad()
+})
+onUnmounted(() => {
+  mounted = false
+  unsubscribeAuth?.()
+})
 </script>
 
 <style scoped>

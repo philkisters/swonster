@@ -78,12 +78,27 @@ describe('frozen monsters', () => {
     expect(result.stateBeforeSpawn?.cells.map(monster => monster?.id ?? null)).toEqual([null, 'ally', 'ice'])
   })
 
-  it('still attack and counter', () => {
+  it('cannot attack or counterattack while frozen', () => {
     const attacking = createState(3, 1, [[0, frozen('ice', 'player')], [1, createMonster('enemy', 'enemy', { movable: false })]])
     const countering = createState(3, 1, [[0, createMonster('enemy', 'enemy', { movable: false })], [1, frozen('ice', 'player')]])
 
-    expect(executeTurn(attacking, 'right').events).toContainEqual({ type: 'attack', attackerId: 'ice', targetId: 'enemy', damage: 2 })
-    expect(executeTurn(countering, 'right').events).toContainEqual({ type: 'counter', attackerId: 'ice', targetId: 'enemy', damage: 2 })
+    const attackResult = executeTurn(attacking, 'right')
+    const counterResult = executeTurn(countering, 'right')
+
+    expect(attackResult.events).not.toContainEqual(expect.objectContaining({ attackerId: 'ice' }))
+    expect(attackResult.state.cells[1]?.hp).toBe(8)
+    expect(counterResult.events).toContainEqual({
+      type: 'attack',
+      attackerId: 'enemy',
+      targetId: 'ice',
+      damage: 2
+    })
+    expect(counterResult.events).not.toContainEqual(expect.objectContaining({
+      type: 'counter',
+      attackerId: 'ice'
+    }))
+    expect(counterResult.state.cells[0]?.hp).toBe(8)
+    expect(counterResult.state.cells[1]?.hp).toBe(6)
   })
 
   it(`thaw after ${FREEZE_TURNS} valid turns and slide again`, () => {
