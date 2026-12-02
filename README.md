@@ -14,9 +14,9 @@ Move all monsters on the board at once by using the arrow keys, WASD, or touch g
 
 Position matters: monsters attack adjacent opponents in the direction of movement, and surviving defenders can counterattack. Every valid move adds a new monster to the board, while the spawn preview lets you plan for what is coming next.
 
-Every 10 valid turns by default, the shop offers two random permanent spell upgrades and up to four distinct spells. Buy at most one upgrade per visit with XP; its price is 10 XP times the level being purchased. Buy spells with gold and hold up to four in your bank, including duplicates. Cast banked spells for free or sell them in the shop for half their purchase price, rounded down. The shop interval is configurable with `shopInterval`; spell prices use the configured `spellCostModifier`.
+The shop first opens when you reach 20 XP, then every 15 valid turns by default after each visit. It offers two random permanent spell upgrades and up to four distinct spells. Buy at most one upgrade per visit with XP; its price is 10 XP times the level being purchased. Buy spells with gold and hold up to four in your bank, including duplicates. Cast banked spells for free or sell them in the shop for half their purchase price, rounded down. The interval between visits is configurable with `shopInterval`; spell prices use the configured `spellCostModifier`.
 
-The shop covers the board while the spell bank remains accessible. Select a banked spell to inspect or sell it; the game resumes when you leave the shop.
+The shop covers the board while the spawn timeline and spell bank remain visible. Select a banked spell to inspect or sell it; use the button at the bottom of the shop to resume the game.
 
 Move, Swap and Fusion initially target neighboring cells, including diagonals. Move and Swap each have independent upgrades for range (up to 4 cells in any direction, including diagonals) and enemy targeting. After choosing the first monster, valid targets are highlighted green and cells outside the spell's range are highlighted red.
 

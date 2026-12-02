@@ -74,6 +74,7 @@ export const persistedGameStateSchema = z.object({
       .refine(ids => new Set(ids.filter(id => id !== null)).size === ids.filter(id => id !== null).length),
     upgradePurchased: z.boolean()
   }).nullable().default(null),
+  lastShopTurn: z.number().int().nonnegative().nullable().default(null),
   gameOver: z.boolean(),
   gameOverReason: z.enum(['board-full', 'no-friendly-monsters']).optional(),
 })

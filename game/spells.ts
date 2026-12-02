@@ -7,6 +7,7 @@ import {
 } from './config'
 import { freezeMonster, isFrozen } from './freezing'
 import { createRock, isObstacle, ROCK_HITS } from './obstacles'
+import { openScheduledShop } from './shop'
 import { getFreezeDamagePercent, getFreezeDuration, getHealPercent, getHealRange, getHealTargetCount, getMovementSpellRange, getSpellDamagePercent } from './spellUpgrades'
 import { getTargetCells, isValidSelection } from './targeting'
 import type { Target, TargetStep } from './targeting'
@@ -237,10 +238,10 @@ export function castSpell(state: GameState, slot: number, targets: Target[]): Sp
   )
 
   return {
-    state: {
+    state: openScheduledShop({
       ...next,
       enemyTierUnlockTurn: next.enemyTierUnlockTurn ?? (reachedUnlockTier ? next.turn : null)
-    },
+    }),
     valid: true
   }
 }

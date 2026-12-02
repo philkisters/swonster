@@ -36,22 +36,12 @@
       aria-label="Game"
     >
       <div class="game-board-column" @keydown="onShopKeydown">
-        <div class="game-timeline-wrapper">
-          <GameSpawnTimeline
-            class="game-timeline-underlay"
-            :history="spawnHistory"
-            :queue="state.spawnQueue"
-            :turn="state.turn"
-            :config="state.config"
-            :inert="!!state.shop"
-          />
-          <section v-if="shopVisible" class="game-shop-summary" aria-label="Shop currency">
-            <span>Gold <strong>{{ state.gold }}</strong></span>
-            <span>XP <strong>{{ state.xp }}</strong></span>
-            <button v-if="trackingError" ref="shopLeaveButton" type="button" @click="returnToMenu">Return to menu</button>
-            <button v-else ref="shopLeaveButton" type="button" @click="shopAction({ type: 'shop-leave' })">Leave shop</button>
-          </section>
-        </div>
+        <GameSpawnTimeline
+          :history="spawnHistory"
+          :queue="state.spawnQueue"
+          :turn="state.turn"
+          :config="state.config"
+        />
 
         <div class="game-board-wrapper">
           <GameBoard
@@ -78,6 +68,7 @@
             :error="trackingError"
             @upgrade="shopAction({ type: 'shop-upgrade', upgradeId: $event })"
             @buy="shopAction({ type: 'shop-buy', offer: $event })"
+            @leave="trackingError ? returnToMenu() : shopAction({ type: 'shop-leave' })"
           />
           <GameTutorial v-if="showTutorial" @close="showTutorial = false" />
           <section
@@ -207,7 +198,6 @@ const shopVisible = computed(() => !!state.value.shop && !isAnimating.value)
 const shopSalePrices = computed(() => shopVisible.value
   ? state.value.spellSlots.map(spell => spell ? getSpellSalePrice(spell, state.value) : null)
   : undefined)
-const shopLeaveButton = ref<HTMLButtonElement | null>(null)
 
 const {
   cards: spellCards,
@@ -237,13 +227,6 @@ watch(() => state.value.shop, (shop) => {
   if (shop) {
     cancelSpell()
     stopLevelTool()
-  }
-})
-
-watch(shopVisible, async (visible) => {
-  if (visible) {
-    await nextTick()
-    shopLeaveButton.value?.focus()
   }
 })
 
@@ -391,49 +374,13 @@ useGameInput(moveWhenReady, cancelTargeting)
   gap: 0.75rem;
 }
 
-.game-board-wrapper,
-.game-timeline-wrapper {
+.game-board-wrapper {
   position: relative;
 }
 
-.game-board-underlay,
-.game-timeline-underlay {
+.game-board-underlay {
   position: relative;
   z-index: 0;
-}
-
-.game-shop-summary {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  gap: 0.5rem;
-  padding: 0.6rem;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: 1rem;
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-  font-size: clamp(0.75rem, 3vw, 1rem);
-  inset: 0;
-}
-
-.game-shop-summary span {
-  display: grid;
-  text-align: center;
-}
-
-.game-shop-summary strong {
-  font-size: 1.15em;
-}
-
-.game-shop-summary button {
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: 0.7rem;
-  background: var(--ui-bg);
-  font-weight: 750;
-  cursor: pointer;
 }
 
 .eyebrow {

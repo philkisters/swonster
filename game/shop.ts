@@ -10,6 +10,8 @@ interface ShopResult {
   valid: boolean
 }
 
+const FIRST_SHOP_XP = 20
+
 function drawOffers<T>(pool: readonly T[], count: number, seed: number): { offers: T[], seed: number } {
   const available = [...pool]
   const offers: T[] = []
@@ -25,7 +27,11 @@ function drawOffers<T>(pool: readonly T[], count: number, seed: number): { offer
 
 export function openScheduledShop(state: GameState): GameState {
   const config = state.config ?? DEFAULT_GAME_CONFIG
-  if (state.gameOver || state.shop || state.turn === 0 || state.turn % (config.shopInterval ?? SHOP_INTERVAL) !== 0) return state
+  if (state.gameOver || state.shop) return state
+  const lastShopTurn = state.lastShopTurn
+  if (lastShopTurn == null
+    ? state.xp < FIRST_SHOP_XP
+    : state.turn - lastShopTurn < (config.shopInterval ?? SHOP_INTERVAL)) return state
 
   const eligible = UPGRADE_IDS.filter((id) => {
     const upgrade = SPELL_UPGRADE_DEFINITIONS[id]
@@ -35,7 +41,7 @@ export function openScheduledShop(state: GameState): GameState {
   const upgrades = drawOffers(eligible, 2, state.spellRngSeed)
   const spells = drawOffers(config.availableSpells, 4, upgrades.seed)
   const shop: ShopState = { upgrades: upgrades.offers, spells: spells.offers, upgradePurchased: false }
-  return { ...state, shop, spellRngSeed: spells.seed }
+  return { ...state, shop, lastShopTurn: state.turn, spellRngSeed: spells.seed }
 }
 
 export function getUpgradePrice(id: UpgradeId, upgrades: Readonly<GameState['spellUpgrades']>): number {
@@ -102,5 +108,5 @@ export function sellBankSpell(state: GameState, slot: number): ShopResult {
 
 export function leaveShop(state: GameState): ShopResult {
   if (!state.shop || state.gameOver) return { state, valid: false }
-  return { state: { ...state, shop: null }, valid: true }
+  return { state: { ...state, shop: null, lastShopTurn: state.lastShopTurn ?? state.turn }, valid: true }
 }

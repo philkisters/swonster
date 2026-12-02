@@ -77,10 +77,11 @@ describe('monster sprites', () => {
     })
 
     it('defaults legacy spell settings and validates configured spell lists and costs', () => {
-      const { availableSpells: _spells, spellCostModifier: _modifier, ...legacyRules } = DEFAULT_GAME_CONFIG
+      const { availableSpells: _spells, spellCostModifier: _modifier, shopInterval: _shopInterval, ...legacyRules } = DEFAULT_GAME_CONFIG
       const rules = parseAvailableConfig('legacy-spells', { name: 'Legacy', rules: legacyRules }).rules
       expect(rules.availableSpells).toEqual(DEFAULT_GAME_CONFIG.availableSpells)
       expect(rules.spellCostModifier).toBe(1)
+      expect(rules.shopInterval).toBe(15)
       const state = createInitialState(42)
       expect(gameStateSchema.parse({ ...state, config: legacyRules }).config).toMatchObject({
         availableSpells: DEFAULT_GAME_CONFIG.availableSpells,

@@ -14,10 +14,11 @@ function inShop(state = createInitialState(42)): GameState {
 }
 
 describe('shop visits', () => {
-  it('starts with an empty four-slot bank and opens after the configured valid turn', () => {
+  it('starts with an empty four-slot bank and opens after reaching 20 XP on a valid turn', () => {
     const config = { ...DEFAULT_GAME_CONFIG, shopInterval: 1, spellRefillInterval: 1 }
     const state = createInitialState(42, config)
     expect(state.spellSlots).toEqual([null, null, null, null])
+    state.xp = 20
     const result = executeTurn(state, 'left')
     expect(result.valid).toBe(true)
     expect(result.state.shop).not.toBeNull()
@@ -46,16 +47,57 @@ describe('shop visits', () => {
       .toEqual({ upgrades: [], spells: [], upgradePurchased: false })
   })
 
-  it('only opens on an interval and does not reopen a closed visit on an invalid turn', () => {
-    const state = createInitialState(42)
-    expect(openScheduledShop({ ...state, turn: 9 }).shop).toBeNull()
-    expect(openScheduledShop({ ...state, turn: 0 }).shop).toBeNull()
-    expect(openScheduledShop({ ...state, turn: 10, gameOver: true }).shop).toBeNull()
-    const shop = inShop(state)
+  it('opens at 20 XP, then 15 valid turns after each visit regardless of XP', () => {
+    const state = { ...createInitialState(42), turn: 7, xp: 19 }
+    expect(openScheduledShop({ ...state, turn: 15 }).shop).toBeNull()
+    expect(openScheduledShop({ ...state, xp: 20, gameOver: true }).shop).toBeNull()
+    const shop = openScheduledShop({ ...state, xp: 20 })
+    expect(shop.shop).not.toBeNull()
+    expect(shop.lastShopTurn).toBe(7)
     const closed = leaveShop(shop).state
+    expect(openScheduledShop(closed).shop).toBeNull()
+    expect(openScheduledShop({ ...closed, turn: 21, xp: 0 }).shop).toBeNull()
+    const next = openScheduledShop({ ...closed, turn: 22, xp: 0 })
+    expect(next.shop).not.toBeNull()
+    expect(next.lastShopTurn).toBe(22)
+    expect(openScheduledShop({ ...leaveShop(next).state, turn: 36 }).shop).toBeNull()
+    expect(openScheduledShop({ ...leaveShop(next).state, turn: 37 }).shop).not.toBeNull()
     const blocked = executeTurn({ ...closed, cells: Array(closed.cells.length).fill(null) }, 'left')
     expect(blocked.valid).toBe(false)
     expect(blocked.state.shop).toBeNull()
+  })
+
+  it('honors configured intervals and preserves the visit turn across save and resume', () => {
+    const state = { ...createInitialState(42, { ...DEFAULT_GAME_CONFIG, shopInterval: 3 }), turn: 7, xp: 20 }
+    const opened = openScheduledShop(state)
+    const saved = persistedGameStateSchema.parse(leaveShop(opened).state)
+    expect(saved.lastShopTurn).toBe(7)
+    const resumed = { ...opened, ...saved }
+    expect(openScheduledShop({ ...resumed, turn: 9 }).shop).toBeNull()
+    expect(openScheduledShop({ ...resumed, turn: 10 }).shop).not.toBeNull()
+    const { lastShopTurn: _lastShopTurn, ...legacyOpenShop } = opened
+    const legacy = { ...opened, ...persistedGameStateSchema.parse(legacyOpenShop) }
+    expect(leaveShop(legacy).state.lastShopTurn).toBe(7)
+  })
+
+  it('opens immediately when combat or a spell kill reaches 20 XP', () => {
+    const initial = createInitialState(42)
+    const player = initial.cells.find(monster => monster?.faction === 'player')!
+    const enemy = initial.cells.find(monster => monster?.faction === 'enemy')!
+    const cells = Array(initial.cells.length).fill(null)
+    cells[0] = { ...player, atk: 100, movable: false }
+    cells[1] = { ...enemy, hp: 1, movable: false }
+    const state = { ...initial, cells, xp: 18, turn: 7 }
+
+    const combat = executeTurn(state, 'right')
+    expect(combat.valid).toBe(true)
+    expect(combat.state).toMatchObject({ xp: 20, turn: 8, lastShopTurn: 8 })
+    expect(combat.state.shop).not.toBeNull()
+
+    const spell = castSpell({ ...state, spellSlots: ['fireball', null, null, null] }, 0, [{ shape: 'cell', index: 1 }])
+    expect(spell.valid).toBe(true)
+    expect(spell.state).toMatchObject({ xp: 20, turn: 7, lastShopTurn: 7 })
+    expect(spell.state.shop).not.toBeNull()
   })
 })
 

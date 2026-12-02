@@ -77,6 +77,7 @@ export function createInitialState(seed?: number, config: GameConfig = DEFAULT_G
     xp: 0,
     spellUpgrades: {},
     shop: null,
+    lastShopTurn: null,
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...spawnState,

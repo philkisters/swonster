@@ -65,6 +65,7 @@ export interface GameState {
   spellRngSeed: number
   spellUpgrades: SpellUpgrades
   shop?: ShopState | null
+  lastShopTurn?: number | null
   gameOver: boolean
   gameOverReason?: GameOverReason
 }
