@@ -30,6 +30,10 @@
         {{ monster.frozenTurns }}
       </span>
     </template>
+    <span v-if="isShielded(monster)" class="monster-shield-turns" aria-hidden="true">
+      <UIcon name="lucide:shield" />
+      {{ monster.shieldTurns }}
+    </span>
     <span class="monster-badge monster-badge--attack">
       <UIcon
         name="game-icons:swords-emblem"
@@ -62,6 +66,7 @@ import type { Monster } from '~~/game/types'
 import { getMonsterSprite, isMonsterSpriteMirrored } from '~~/game/config'
 import type { GameConfig } from '~~/game/config'
 import { isFrozen } from '~~/game/freezing'
+import { isShielded } from '~~/game/shielding'
 
 const { monster, config } = defineProps<{ monster: Monster, config?: GameConfig }>()
 const { app } = useRuntimeConfig()
@@ -112,7 +117,8 @@ function withBaseURL(path: string): string {
   animation: monster-freeze 320ms ease-out both;
 }
 
-.monster-frozen-turns {
+.monster-frozen-turns,
+.monster-shield-turns {
   position: absolute;
   top: -0.35rem;
   right: -0.35rem;
@@ -129,6 +135,14 @@ function withBaseURL(path: string): string {
   font-variant-numeric: tabular-nums;
   font-weight: 800;
   line-height: 1;
+}
+
+.monster-shield-turns {
+  right: auto;
+  left: -0.35rem;
+  border-color: #9a6b0d;
+  background: #fff3cc;
+  color: #583a00;
 }
 
 @keyframes monster-freeze {

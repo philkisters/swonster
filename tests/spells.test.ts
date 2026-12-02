@@ -42,6 +42,79 @@ function createState(spellId: SpellId, monsters: [number, Monster][], gold = STA
 
 const cell = (index: number): Target => ({ shape: 'cell', index })
 
+describe('backstab', () => {
+  it.each([[1, 2], [2, 4], [3, 6], [4, 7]])('deals level %i attack damage without moving or counterattacking', (level, damage) => {
+    const attacker = createMonster('attacker', 'player', { atk: 7, hp: 3 })
+    const enemy = createMonster('enemy', 'enemy', { hp: 100, maxHp: 100, atk: 50 })
+    const state = createState('backstab', [[0, attacker], [4, enemy]])
+    state.spellUpgrades = { backstab: { damage: level } }
+
+    const result = castSpell(state, 0, [cell(0), cell(4)])
+
+    expect(result.valid).toBe(true)
+    expect(result.state.cells[0]).toEqual(attacker)
+    expect(result.state.cells[4]?.hp).toBe(100 - damage)
+    expect(result.state.turn).toBe(state.turn)
+    expect(result.state.spellSlots[0]).toBeNull()
+    expect(getSpellDescription('backstab', state.spellUpgrades)).toContain(`${level * 25}%`)
+  })
+
+  it.each([1, 2, 3, 4])('targets within diagonal range %i and rejects targets beyond it', (range) => {
+    const state = createState('backstab', [])
+    state.width = 6
+    state.height = 6
+    state.cells = Array(36).fill(null)
+    state.cells[0] = createMonster('attacker', 'player')
+    state.cells[range * 7] = createMonster('in-range', 'enemy')
+    state.cells[(range + 1) * 7] = createMonster('too-far', 'enemy')
+    state.spellUpgrades = { backstab: { range } }
+
+    const targets = getSpellTargets('backstab', state.spellUpgrades)
+    expect(getTargetOptions(state, targets, [cell(0)])).toEqual([cell(range * 7)])
+    expect(castSpell(state, 0, [cell(0), cell(range * 7)]).valid).toBe(true)
+    expect(castSpell(state, 0, [cell(0), cell((range + 1) * 7)]).valid).toBe(false)
+  })
+
+  it('only lets unfrozen allies attack enemies, excluding impossible first picks', () => {
+    const state = createState('backstab', [
+      [0, createMonster('frozen', 'player', { frozenTurns: 1 })],
+      [1, createMonster('enemy', 'enemy')],
+      [2, createMonster('ally', 'player')],
+      [6, createMonster('distant', 'player')]
+    ])
+    const targets = getSpellTargets('backstab', state.spellUpgrades)
+    expect(getTargetOptions(state, targets, [])).toEqual([cell(2)])
+    expect(castSpell(state, 0, [cell(0), cell(1)]).valid).toBe(false)
+    expect(castSpell(state, 0, [cell(1), cell(2)]).valid).toBe(false)
+    expect(castSpell(state, 0, [cell(2), cell(0)]).valid).toBe(false)
+  })
+
+  it('honors shields and awards configured enemy defeat rewards exactly once', () => {
+    const attacker = createMonster('attacker', 'player', { atk: 40 })
+    const enemy = createMonster('enemy', 'enemy', { hp: 5, maxHp: 100, shieldTurns: 1, shieldReductionPercent: 50 })
+    const state = createState('backstab', [[0, attacker], [1, enemy]])
+    state.config = { ...DEFAULT_GAME_CONFIG, enemyDefeatReward: { score: 25, gold: 7, xp: 9 } }
+
+    const result = castSpell(state, 0, [cell(0), cell(1)])
+    expect(result.state.cells[1]).toBeNull()
+    expect(result.state.cells[0]).toEqual(attacker)
+    expect(result.state).toMatchObject({ score: 25, gold: state.gold + 7, xp: 9 })
+
+    const protectedState = { ...state, cells: state.cells.with(1, { ...enemy, shieldReductionPercent: 100 }) }
+    expect(castSpell(protectedState, 0, [cell(0), cell(1)]).state.cells[1]?.hp).toBe(5)
+  })
+
+  it('persists and validates independent backstab upgrades', () => {
+    const state = createState('backstab', [[0, createMonster('ally', 'player')], [1, createMonster('enemy', 'enemy')]])
+    const upgrades = { backstab: { range: 4, damage: 4 } }
+    expect(persistedGameStateSchema.parse({ ...state, spellUpgrades: upgrades }).spellUpgrades).toEqual(upgrades)
+    for (const backstab of [{ range: 0 }, { range: 5 }, { range: 1.5 }, { damage: 0 }, { damage: 5 }, { damage: 1.5 }]) {
+      expect(persistedGameStateSchema.safeParse({ ...state, spellUpgrades: { backstab } }).success).toBe(false)
+      expect(() => getSpellDescription('backstab', { backstab })).toThrow()
+    }
+  })
+})
+
 describe('casting banked spells', () => {
   it('casts for free, empties the slot and does not use up a turn', () => {
     const state = createState('heal', [[0, createMonster('ally', 'player', { hp: 1 })]])

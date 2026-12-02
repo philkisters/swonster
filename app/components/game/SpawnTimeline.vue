@@ -29,7 +29,7 @@
             v-if="slot.isBoss"
             class="spawn-boss"
           >♛</span>
-          <span class="spawn-level">{{ slot.tier }}</span>
+          <span v-if="slot.tier !== null" class="spawn-level">{{ slot.tier }}</span>
         </span>
       </li>
     </ol>
@@ -68,8 +68,9 @@
 
 <script setup lang="ts">
 import { getMonsterDefinition, getMonsterHeadSprite, isMonsterSpriteMirrored } from '~~/game/config'
+import { getUpcomingTimeline } from '~~/game/spawning'
 import type { GameConfig } from '~~/game/config'
-import type { SpawnEntry } from '~~/game/types'
+import type { SpawnEntry, TimelineEntry } from '~~/game/types'
 
 const SLOT_SCALES = [1.4, 1.0, 0.9, 0.8, 0.68, 0.56, 0.46, 0.36]
 const CURVE_DEPTH = 0.02
@@ -78,10 +79,11 @@ const VISIBLE_DISTANCE = 4
 const RENDERED_DISTANCE = SLOT_SCALES.length - 1
 
 const props = defineProps<{
-  history: readonly SpawnEntry[]
+  history: readonly TimelineEntry[]
   queue: readonly SpawnEntry[]
   turn: number
   config?: GameConfig
+  lastShopTurn?: number | null
 }>()
 const { app } = useRuntimeConfig()
 
@@ -107,34 +109,45 @@ function getTimingLabel(offset: number): string {
 const slots = computed(() => {
   const current = props.history.length
   const items = []
+  const upcoming = getUpcomingTimeline({
+    spawnQueue: [...props.queue],
+    turn: props.turn,
+    config: props.config,
+    lastShopTurn: props.lastShopTurn
+  }, RENDERED_DISTANCE + 1)
 
   for (let offset = -RENDERED_DISTANCE; offset <= RENDERED_DISTANCE; offset++) {
-    const spawn = offset < 0 ? props.history[current + offset] : props.queue[offset]
+    const spawn = offset < 0 ? props.history[current + offset] : upcoming[offset]
     if (!spawn) continue
 
     const distance = Math.abs(offset)
+    const isShop = spawn.kind === 'shop'
     const kindLabel = spawn.kind === 'friend' ? 'Ally' : spawn.kind === 'boss' ? 'Boss' : 'Enemy'
 
     items.push({
       key: current + offset,
-      tier: spawn.tier,
+      tier: isShop ? null : spawn.tier,
       isBoss: spawn.kind === 'boss',
-      isMirrored: isMonsterSpriteMirrored(spawn.tier),
+      isMirrored: !isShop && isMonsterSpriteMirrored(spawn.tier),
       isHidden: distance > VISIBLE_DISTANCE,
       itemClass: {
         'spawn-item--past': offset < 0,
         'spawn-item--current': offset === 0,
         'spawn-item--hidden': distance > VISIBLE_DISTANCE
       },
-      tileClass: spawn.kind === 'friend' ? 'spawn-tile--friend' : 'spawn-tile--enemy',
+      tileClass: isShop ? 'spawn-tile--shop' : spawn.kind === 'friend' ? 'spawn-tile--friend' : 'spawn-tile--enemy',
       style: {
         '--spawn-scale': SLOT_SCALES[distance],
         '--spawn-x': Math.sign(offset) * getSlotCentre(distance),
         '--spawn-y': CURVE_DEPTH * distance ** 2,
         'z-index': RENDERED_DISTANCE - distance
       },
-      sprite: `${app.baseURL}${getMonsterHeadSprite(spawn.typeId, spawn.tier, props.config).replace(/^\//, '')}`,
-      label: `${getTimingLabel(offset)}: ${kindLabel}, ${getMonsterDefinition(spawn.typeId, props.config).name}, level ${spawn.tier}`
+      sprite: isShop
+        ? `${app.baseURL}sprites/timeline/shop.png`
+        : `${app.baseURL}${getMonsterHeadSprite(spawn.typeId, spawn.tier, props.config).replace(/^\//, '')}`,
+      label: isShop
+        ? `${getTimingLabel(offset)}: Shop`
+        : `${getTimingLabel(offset)}: ${kindLabel}, ${getMonsterDefinition(spawn.typeId, props.config).name}, level ${spawn.tier}`
     })
   }
 
@@ -218,6 +231,13 @@ const slots = computed(() => {
 .spawn-tile--friend {
   --spawn-colour: var(--game-accent-strong);
   background: var(--game-player-bg);
+}
+
+.spawn-tile--shop {
+  --spawn-colour: var(--game-gold-text);
+  border: 3px solid var(--spawn-colour);
+  background: var(--game-player-bg);
+  box-shadow: 0 0 0 0.12rem color-mix(in srgb, var(--spawn-colour) 35%, transparent);
 }
 
 .spawn-item--current .spawn-tile {

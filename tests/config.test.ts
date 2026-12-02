@@ -222,7 +222,7 @@ describe('monster sprites', () => {
   })
 
   it('uses the head portrait matching the full sprite', () => {
-    expect(getMonsterHeadSprite('griffin', 3)).toBe('/sprites/heads/griffin-level-3.png')
-    expect(getMonsterHeadSprite('skeletDragon', 20)).toBe('/sprites/heads/skeleton-dragon-level-10.png')
+    expect(getMonsterHeadSprite('griffin', 3)).toBe('/sprites/timeline/griffin-level-3.png')
+    expect(getMonsterHeadSprite('skeletDragon', 20)).toBe('/sprites/timeline/skeleton-dragon-level-10.png')
   })
 })

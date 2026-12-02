@@ -346,6 +346,7 @@ describe('game tracking', () => {
     const saved = await resumed.loadActiveGame()
     expect(saved?.state).toEqual({ ...bought, config: config.rules })
     expect(saved?.state.shop?.upgradePurchased).toBe(true)
+    expect(saved?.state.shop?.purchasedUpgrade).toBe(upgrade)
     expect(saved?.state.shop?.spells[0]).toBeNull()
     expect(saved?.state.spellSlots[0]).toBe(spell)
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000002')).toMatchObject({
@@ -356,6 +357,20 @@ describe('game tracking', () => {
     await resumed.end()
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000004'))
       .toMatchObject({ type: 'shop-leave' })
+  })
+
+  it('saves and restores shop entries in the timeline', async () => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const opened = openScheduledShop({ ...createInitialState(42), turn: 10, xp: 20 })
+    const timeline = [...history, { kind: 'shop' as const }]
+    tracking.record({ type: 'move', direction: 'left' }, opened, timeline)
+    await tracking.end()
+    const resumed = useGameTracking()
+    await resumed.connect()
+    const saved = await resumed.loadActiveGame()
+    expect(saved?.history).toEqual(timeline)
   })
 
   it('loads the latest archived config for an existing game', async () => {

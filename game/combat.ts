@@ -1,6 +1,7 @@
 import { getEnemyDefeatScore } from './config'
 import { isFrozen } from './freezing'
 import { isObstacle, OBSTACLE_HIT_DAMAGE } from './obstacles'
+import { reduceShieldedDamage } from './shielding'
 import type { Direction, GameEvent, GameState, Monster } from './types'
 
 interface Attack {
@@ -15,6 +16,7 @@ interface CombatResult {
   cellsAfterActiveAttacks: GameState['cells']
   events: GameEvent[]
   hpChanged: boolean
+  damagePrevented: boolean
   enemyDefeats: number
   enemyDefeatScore: number
 }
@@ -68,23 +70,26 @@ function applyAttacks(
   cells: GameState['cells'],
   attacks: Attack[],
   events: GameEvent[]
-): { cells: GameState['cells'], hpChanged: boolean, deaths: Monster[] } {
+): { cells: GameState['cells'], hpChanged: boolean, damagePrevented: boolean, deaths: Monster[] } {
   const damageByIndex = new Map<number, number>()
+  let damagePrevented = false
 
   for (const attack of attacks) {
     const attacker = cells[attack.attackerIndex]
     const target = cells[attack.targetIndex]
     if (!attacker || !target) continue
 
+    const damage = reduceShieldedDamage(target, attack.damage)
+    if (damage < attack.damage) damagePrevented = true
     events.push({
       type: attack.type,
       attackerId: attacker.id,
       targetId: target.id,
-      damage: attack.damage
+      damage
     })
     damageByIndex.set(
       attack.targetIndex,
-      (damageByIndex.get(attack.targetIndex) ?? 0) + attack.damage
+      (damageByIndex.get(attack.targetIndex) ?? 0) + damage
     )
   }
 
@@ -107,7 +112,7 @@ function applyAttacks(
     }
   }
 
-  return { cells: nextCells, hpChanged, deaths }
+  return { cells: nextCells, hpChanged, damagePrevented, deaths }
 }
 
 export function resolveCombat(state: GameState, direction: Direction): CombatResult {
@@ -168,6 +173,7 @@ export function resolveCombat(state: GameState, direction: Direction): CombatRes
     cellsAfterActiveAttacks: activeResult.cells,
     events,
     hpChanged: activeResult.hpChanged || counterResult.hpChanged,
+    damagePrevented: activeResult.damagePrevented || counterResult.damagePrevented,
     enemyDefeats: defeatedEnemies.length,
     enemyDefeatScore
   }

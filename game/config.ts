@@ -136,7 +136,7 @@ export function getMonsterSprite(typeId: string, tier: number, config?: GameConf
 
 /** Returns the square head portrait matching the full sprite of a monster. */
 export function getMonsterHeadSprite(typeId: string, tier: number, config?: GameConfig): string {
-  return `/sprites/heads/${getMonsterSpriteFile(typeId, tier, config)}`
+  return `/sprites/timeline/${getMonsterSpriteFile(typeId, tier, config)}`
 }
 
 /** Whether a monster's sprite is drawn horizontally mirrored, which is the case for every even tier. */

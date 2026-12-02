@@ -41,6 +41,7 @@
           :queue="state.spawnQueue"
           :turn="state.turn"
           :config="state.config"
+          :last-shop-turn="state.lastShopTurn"
         />
 
         <div class="game-board-wrapper">
@@ -151,7 +152,7 @@
 <script setup lang="ts">
 import type { Target } from '../../game/targeting'
 import { getSpellSalePrice } from '../../game/shop'
-import type { Direction, GameState, SpawnEntry } from '../../game/types'
+import type { Direction, GameState, TimelineEntry } from '../../game/types'
 import type { AvailableConfig } from '../../game/configValidation'
 import { areCheatsEnabled } from '~/composables/useCheats'
 import type { LevelTool } from '~/composables/useCheats'
@@ -161,7 +162,7 @@ const showTutorial = ref(true)
 const gameReady = ref(false)
 const configError = ref('')
 const archivedResume = ref(false)
-let pendingResume: { state: GameState, history: SpawnEntry[] } | undefined
+let pendingResume: { state: GameState, history: TimelineEntry[] } | undefined
 let selectedConfig: AvailableConfig | undefined
 const {
   error: trackingError,

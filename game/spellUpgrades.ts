@@ -1,7 +1,7 @@
 import type { SpellId, SpellUpgrades } from './types'
 
-export type DamageSpellId = 'fireball' | 'fireballBarrage'
-export type MovementSpellId = 'move' | 'swap'
+export type DamageSpellId = 'fireball' | 'fireballBarrage' | 'backstab'
+export type RangedSpellId = 'move' | 'swap' | 'backstab'
 
 export const MAX_MOVEMENT_SPELL_RANGE = 4
 export const MAX_HEAL_LEVEL = 4
@@ -10,16 +10,20 @@ export const MAX_HEAL_RANGE = 4
 export const MAX_FREEZE_DURATION = 4
 export const MAX_FREEZE_DAMAGE_LEVEL = 5
 export const FREEZE_DAMAGE_PER_LEVEL = 2.5
+export const MAX_SHIELD_DURATION = 4
+export const MAX_SHIELD_REDUCTION_LEVEL = 4
 
 export const DAMAGE_UPGRADE_RULES: Record<DamageSpellId, { base: number, perLevel: number, maxLevel: number }> = {
   fireball: { base: 20, perLevel: 10, maxLevel: 9 },
-  fireballBarrage: { base: 20, perLevel: 5, maxLevel: 12 }
+  fireballBarrage: { base: 20, perLevel: 5, maxLevel: 12 },
+  backstab: { base: 25, perLevel: 25, maxLevel: 4 }
 }
 
 export const UPGRADE_IDS = [
   'fireball.damage', 'fireballBarrage.damage',
   'move.range', 'move.enemyTargeting', 'swap.range', 'swap.enemyTargeting',
-  'heal.healing', 'heal.targets', 'heal.range', 'freeze.duration', 'freeze.damage'
+  'heal.healing', 'heal.targets', 'heal.range', 'freeze.duration', 'freeze.damage',
+  'shield.duration', 'shield.reduction', 'backstab.range', 'backstab.damage'
 ] as const
 export type UpgradeId = typeof UPGRADE_IDS[number]
 
@@ -98,6 +102,30 @@ export const SPELL_UPGRADE_DEFINITIONS: Record<UpgradeId, UpgradeDefinition> = {
     level: u => u.freeze?.damage ?? 1,
     apply: (u, level) => ({ ...u, freeze: { ...u.freeze, damage: level } }),
     value: level => `${getFreezeDamagePercent({ freeze: { damage: level } })}% damage per turn`
+  },
+  'shield.duration': {
+    spellId: 'shield', name: 'Shield duration', maxLevel: MAX_SHIELD_DURATION,
+    level: u => u.shield?.duration ?? 1,
+    apply: (u, level) => ({ ...u, shield: { ...u.shield, duration: level } }),
+    value: level => `${level} shielded turn(s)`
+  },
+  'shield.reduction': {
+    spellId: 'shield', name: 'Shield strength', maxLevel: MAX_SHIELD_REDUCTION_LEVEL,
+    level: u => u.shield?.reduction ?? 1,
+    apply: (u, level) => ({ ...u, shield: { ...u.shield, reduction: level } }),
+    value: level => `${getShieldReductionPercent({ shield: { reduction: level } })}% damage reduction`
+  },
+  'backstab.range': {
+    spellId: 'backstab', name: 'Backstab range', maxLevel: MAX_MOVEMENT_SPELL_RANGE,
+    level: u => u.backstab?.range ?? 1,
+    apply: (u, level) => ({ ...u, backstab: { ...u.backstab, range: level } }),
+    value: level => `Range ${level}`
+  },
+  'backstab.damage': {
+    spellId: 'backstab', name: 'Backstab damage', maxLevel: DAMAGE_UPGRADE_RULES.backstab.maxLevel,
+    level: u => u.backstab?.damage ?? 1,
+    apply: (u, level) => ({ ...u, backstab: { ...u.backstab, damage: level } }),
+    value: level => `${getSpellDamagePercent('backstab', { backstab: { damage: level } })}% attack damage`
   }
 }
 
@@ -111,7 +139,7 @@ export function getSpellDamagePercent(spellId: DamageSpellId, upgrades: Readonly
   return rules.base + (level - 1) * rules.perLevel
 }
 
-export function getMovementSpellRange(spellId: MovementSpellId, upgrades: Readonly<SpellUpgrades>): number {
+export function getSpellRange(spellId: RangedSpellId, upgrades: Readonly<SpellUpgrades>): number {
   const range = upgrades[spellId]?.range ?? 1
   if (!Number.isInteger(range) || range < 1 || range > MAX_MOVEMENT_SPELL_RANGE) {
     throw new Error(`Invalid ${spellId} range: ${range}`)
@@ -157,4 +185,20 @@ export function getFreezeDamagePercent(upgrades: Readonly<SpellUpgrades>): numbe
     throw new Error(`Invalid freeze damage upgrade level: ${level}`)
   }
   return (level - 1) * FREEZE_DAMAGE_PER_LEVEL
+}
+
+export function getShieldDuration(upgrades: Readonly<SpellUpgrades>): number {
+  const duration = upgrades.shield?.duration ?? 1
+  if (!Number.isInteger(duration) || duration < 1 || duration > MAX_SHIELD_DURATION) {
+    throw new Error(`Invalid shield duration: ${duration}`)
+  }
+  return duration
+}
+
+export function getShieldReductionPercent(upgrades: Readonly<SpellUpgrades>): number {
+  const level = upgrades.shield?.reduction ?? 1
+  if (!Number.isInteger(level) || level < 1 || level > MAX_SHIELD_REDUCTION_LEVEL) {
+    throw new Error(`Invalid shield reduction level: ${level}`)
+  }
+  return level * 25
 }

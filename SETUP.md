@@ -91,8 +91,9 @@ New standard rules use `enemySpawnCurve` to set `difficultyBuffer`,
 `maxActiveTiers`, `peakPosition`, and `maxTier` for the spawn balancer's
 per-turn enemy tier distribution. It uses `friendSpawnChance` as the friendly
 spawn rate; with no friendly spawns, enemies remain tier 1. The curve is
-evaluated for the turn each queued monster will spawn, independently of friendly
-merges. Friendly monsters still use `spawnTier`. At the end of the curve only
+evaluated for the expected turn each queued monster will spawn, including scheduled
+shop turns, independently of friendly merges. The surprise first shop can delay
+monsters already in the queue. Friendly monsters still use `spawnTier`. At the end of the curve only
 the highest tier spawns. The default rules omit the legacy
 `enemyTierProgression` and `enemyTierUnlockPlayerTier` fields. Configurations
 without `enemySpawnCurve` must retain both fields; existing configurations and

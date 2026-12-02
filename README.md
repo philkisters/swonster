@@ -12,9 +12,9 @@ Head over [here](https://philkisters.github.io/swonster/) to play your first rou
 
 Move all monsters on the board at once by using the arrow keys, WASD, or touch gestures. When two monsters of the same type and tier collide, they merge into a stronger monster with higher health and attack power.
 
-Position matters: monsters attack adjacent opponents in the direction of movement, and surviving defenders can counterattack. Every valid move adds a new monster to the board, while the spawn preview lets you plan for what is coming next.
+Position matters: monsters attack adjacent opponents in the direction of movement, and surviving defenders can counterattack. Every valid move adds a new monster to the board, except on shop turns. The timeline lets you plan for what is coming next.
 
-The shop first opens when you reach 20 XP, then every 15 valid turns by default after each visit. It offers two random permanent spell upgrades and up to four distinct spells. Buy at most one upgrade per visit with XP; its price is 10 XP times the level being purchased. Buy spells with gold and hold up to four in your bank, including duplicates. Cast banked spells for free or sell them in the shop for half their purchase price, rounded down. The interval between visits is configurable with `shopInterval`; spell prices use the configured `spellCostModifier`.
+The shop first opens on the valid turn when you reach 20 XP, or on the next valid turn if a spell earns the XP. It returns every 15 valid turns by default after each visit. Its first visit is a surprise; later visits appear on the timeline and replace that turn's monster spawn. It offers two random permanent spell upgrades and up to four distinct spells. Buy at most one upgrade per visit with XP; its price is 10 XP times the level being purchased. Buy spells with gold and hold up to four in your bank, including duplicates. Cast banked spells for free or sell them in the shop for half their purchase price, rounded down. The interval between visits is configurable with `shopInterval`; spell prices use the configured `spellCostModifier`.
 
 The shop covers the board while the spawn timeline and spell bank remain visible. Select a banked spell to inspect or sell it; use the button at the bottom of the shop to resume the game.
 
@@ -22,9 +22,13 @@ Move, Swap and Fusion initially target neighboring cells, including diagonals. M
 
 Fireball and Fireball Barrage deal damage based on each target's maximum HP, rounded up. Both start at 20%. Fireball gains 10 percentage points per damage level, up to 100% at level 9; Fireball Barrage gains 5 points per level, up to 75% at level 12.
 
+Backstab lets one unfrozen friendly monster attack an enemy without moving or provoking a counterattack. It deals 25% of the attacker's attack, rounded up; a damage upgrade increases this in 25% steps to 100%. A separate range upgrade increases its range from 1 to 4 cells, including diagonals.
+
 Heal restores 25% of a friendly monster's maximum HP, rounded up and capped at full health. Its healing upgrade reaches 100% in four levels; a separate target upgrade allows healing up to three wounded friendly monsters per cast. Additional targets must be within range of the first, including diagonally; an independent range upgrade increases that range from 1 to 4 cells.
 
 Freeze lasts one valid turn by default, upgradeable to four. A separate damage upgrade adds 0%, 2.5%, 5%, 7.5%, or 10% of maximum HP per frozen turn, rounded up; this affects both allies and enemies. The damage level is fixed when the spell is cast, and ticks after combat on each frozen turn, including the last.
+
+Shield protects one friendly monster for one valid turn, upgradeable to four. Its separate strength upgrade reduces incoming combat, spell and freeze damage by 25%, 50%, 75% or 100%. Remaining damage is rounded up. The strength is fixed when cast; an existing shield cannot be recast, and merging removes it.
 
 The run ends when no friendly monsters remain or there is no room left for the next spawn.
 

@@ -22,12 +22,16 @@
           :key="upgrade.id"
           type="button"
           class="game-shop-upgrade"
+          :class="{
+            'game-shop-upgrade--chosen': shop.purchasedUpgrade === upgrade.id,
+            'game-shop-upgrade--faded': shop.purchasedUpgrade && shop.purchasedUpgrade !== upgrade.id
+          }"
           :disabled="!!error || shop.upgradePurchased || !upgrade.available || state.xp < upgrade.price"
           @click="emit('upgrade', upgrade.id)"
         >
           <img class="game-shop-upgrade-sprite" :src="spriteUrl(getSpellSprite(upgrade.spellId))" alt="">
           <span class="game-shop-upgrade-content">
-            <strong><span class="sr-only">Upgrade </span>{{ upgrade.name }}</strong>
+            <strong><span class="sr-only">Upgrade </span>{{ upgrade.name }}<span v-if="shop.purchasedUpgrade === upgrade.id" class="sr-only">, purchased</span></strong>
             <span class="game-shop-upgrade-values">
               {{ upgrade.current }}<template v-if="!shop.upgradePurchased"> <span aria-hidden="true">→</span><span class="sr-only"> to </span> <b>{{ upgrade.next }}</b></template>
             </span>
@@ -250,7 +254,7 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
   box-shadow: inset 0 1px #ffffff20, 0 2px 4px #160f1580;
   color: #fff1d2;
   cursor: pointer;
-  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 .game-shop-upgrade:not(:disabled):hover,
@@ -301,6 +305,19 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
   background: #40383b;
   color: #e2d4bf;
   cursor: not-allowed;
+}
+
+.game-shop-upgrade--chosen:disabled {
+  border-color: #ffe4a3;
+  outline: 2px solid #ffe4a3;
+  outline-offset: 2px;
+  background: linear-gradient(145deg, #655044, #3e3338);
+  box-shadow: inset 0 1px #ffffff20, 0 0 0.8rem #eeb85a66;
+  color: #fff1d2;
+}
+
+.game-shop-upgrade--faded {
+  opacity: 0.4;
 }
 
 .game-shop-upgrade {

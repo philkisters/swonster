@@ -5,7 +5,8 @@ import { createInitialState } from '../game/initialState'
 import { buyShopSpell, buyUpgrade, getUpgradePrice, leaveShop, openScheduledShop, sellBankSpell } from '../game/shop'
 import { SPELL_UPGRADE_DEFINITIONS, UPGRADE_IDS } from '../game/spellUpgrades'
 import { castSpell, getSpellDescription } from '../game/spells'
-import { persistedGameStateSchema } from '../game/stateValidation'
+import { getUpcomingTimeline } from '../game/spawning'
+import { persistedGameStateSchema, spawnHistorySchema } from '../game/stateValidation'
 import type { UpgradeId } from '../game/spellUpgrades'
 import type { GameState, SpellId } from '../game/types'
 
@@ -80,7 +81,7 @@ describe('shop visits', () => {
     expect(leaveShop(legacy).state.lastShopTurn).toBe(7)
   })
 
-  it('opens immediately when combat or a spell kill reaches 20 XP', () => {
+  it('replaces the spawn when combat reaches 20 XP, or on the next turn after a spell does', () => {
     const initial = createInitialState(42)
     const player = initial.cells.find(monster => monster?.faction === 'player')!
     const enemy = initial.cells.find(monster => monster?.faction === 'enemy')!
@@ -93,15 +94,57 @@ describe('shop visits', () => {
     expect(combat.valid).toBe(true)
     expect(combat.state).toMatchObject({ xp: 20, turn: 8, lastShopTurn: 8 })
     expect(combat.state.shop).not.toBeNull()
+    expect(combat.events.some(event => event.type === 'spawn')).toBe(false)
+    expect(combat.state.spawnQueue).toEqual(state.spawnQueue)
+    expect(combat.state.rngSeed).toBe(state.rngSeed)
 
     const spell = castSpell({ ...state, spellSlots: ['fireball', null, null, null] }, 0, [{ shape: 'cell', index: 1 }])
     expect(spell.valid).toBe(true)
-    expect(spell.state).toMatchObject({ xp: 20, turn: 7, lastShopTurn: 7 })
-    expect(spell.state.shop).not.toBeNull()
+    expect(spell.state).toMatchObject({ xp: 20, turn: 7, lastShopTurn: null, shop: null })
+    const movable = { ...spell.state, cells: spell.state.cells.with(0, { ...player, movable: true }) }
+    const next = executeTurn(movable, 'right')
+    expect(next.valid).toBe(true)
+    expect(next.state).toMatchObject({ turn: 8, lastShopTurn: 8 })
+    expect(next.state.shop).not.toBeNull()
+    expect(next.events.some(event => event.type === 'spawn')).toBe(false)
+  })
+
+  it('shows scheduled shop turns without consuming queued monsters', () => {
+    const state = createInitialState(42, { ...DEFAULT_GAME_CONFIG, shopInterval: 3 })
+    expect(getUpcomingTimeline(state, 4)).toEqual(state.spawnQueue.slice(0, 4))
+    const scheduled = { ...state, turn: 7, lastShopTurn: 7 }
+    expect(getUpcomingTimeline(scheduled, 7)).toEqual([
+      state.spawnQueue[0], state.spawnQueue[1], { kind: 'shop' },
+      state.spawnQueue[2], state.spawnQueue[3], { kind: 'shop' }, state.spawnQueue[4]
+    ])
+    const due = executeTurn({ ...scheduled, turn: 9 }, 'left')
+    expect(due.state.shop).not.toBeNull()
+    expect(due.events.some(event => event.type === 'spawn')).toBe(false)
+    expect(due.state.spawnQueue).toEqual(state.spawnQueue)
+    expect(getUpcomingTimeline(due.state, 3)).toEqual([
+      state.spawnQueue[0], state.spawnQueue[1], { kind: 'shop' }
+    ])
+    expect(getUpcomingTimeline({ ...scheduled, config: { ...state.config!, shopInterval: 1 } }, 3))
+      .toEqual([{ kind: 'shop' }, { kind: 'shop' }, { kind: 'shop' }])
+    expect(spawnHistorySchema.parse([state.spawnQueue[0], { kind: 'shop' }]))
+      .toEqual([state.spawnQueue[0], { kind: 'shop' }])
   })
 })
 
 describe('shop transactions', () => {
+  it('offers backstab upgrades independently until each is maxed', () => {
+    const initial = createInitialState(42, { ...DEFAULT_GAME_CONFIG, availableSpells: ['backstab'] })
+    const state = inShop(initial)
+    expect(state.shop?.upgrades).toEqual(expect.arrayContaining(['backstab.range', 'backstab.damage']))
+    state.spellUpgrades = { backstab: { range: 3, damage: 2 } }
+    state.shop = { upgrades: ['backstab.range'], spells: ['backstab'], upgradePurchased: false }
+    const bought = buyUpgrade(state, 'backstab.range')
+    expect(bought.state.spellUpgrades.backstab).toEqual({ range: 4, damage: 2 })
+    const next = inShop({ ...bought.state, shop: null, lastShopTurn: null })
+    expect(next.shop?.upgrades).toEqual(['backstab.damage'])
+    expect(inShop({ ...next, shop: null, lastShopTurn: null, spellUpgrades: { backstab: { range: 4, damage: 4 } } }).shop?.upgrades).toEqual([])
+  })
+
   it('purchases an offered upgrade once for XP and immediately affects banked spells', () => {
     const state = inShop()
     state.spellSlots = ['fireball', 'fireball', null, null]
@@ -109,6 +152,7 @@ describe('shop transactions', () => {
     expect(getUpgradePrice('fireball.damage', state.spellUpgrades)).toBe(20)
     const result = buyUpgrade(state, 'fireball.damage')
     expect(result.valid).toBe(true)
+    expect(result.state.shop?.purchasedUpgrade).toBe('fireball.damage')
     expect(result.state.xp).toBe(980)
     expect(result.state.spellSlots).toEqual(state.spellSlots)
     expect(getSpellDescription('fireball', result.state.spellUpgrades)).toContain('30%')
@@ -170,9 +214,13 @@ describe('shop transactions', () => {
     state.shop = { upgrades: ['heal.healing', 'freeze.damage'], spells: ['heal', 'rock'], upgradePurchased: false }
     const bought = buyShopSpell(buyUpgrade(state, 'heal.healing').state, 0).state
     const saved = persistedGameStateSchema.parse(bought)
-    expect(saved.shop).toEqual({ upgrades: state.shop.upgrades, spells: [null, 'rock'], upgradePurchased: true })
+    expect(saved.shop).toEqual({ upgrades: state.shop.upgrades, spells: [null, 'rock'], upgradePurchased: true, purchasedUpgrade: 'heal.healing' })
     expect(buyUpgrade({ ...bought, ...saved }, 'freeze.damage').valid).toBe(false)
     expect(buyShopSpell({ ...bought, ...saved }, 0).valid).toBe(false)
+    const { purchasedUpgrade: _purchasedUpgrade, ...legacyShop } = saved.shop!
+    expect(persistedGameStateSchema.parse({ ...bought, shop: legacyShop }).shop).toEqual(legacyShop)
+    expect(persistedGameStateSchema.safeParse({ ...bought, shop: { ...saved.shop, purchasedUpgrade: 'fireball.damage' } }).success).toBe(false)
+    expect(persistedGameStateSchema.safeParse({ ...bought, shop: { ...saved.shop, upgradePurchased: false } }).success).toBe(false)
 
     const legacySlots: (SpellId | null)[] = [null, 'heal', 'move', null, 'rock', 'freeze', 'swap']
     const { shop: _shop, ...legacy } = { ...state, spellSlots: legacySlots }

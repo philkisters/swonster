@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { gameConfigSchema, persistedSpellIdSchema } from './configValidation'
 import { SPELL_SLOT_COUNT } from './config'
-import { DAMAGE_UPGRADE_RULES, FREEZE_DAMAGE_PER_LEVEL, MAX_FREEZE_DAMAGE_LEVEL, MAX_FREEZE_DURATION, MAX_HEAL_LEVEL, MAX_HEAL_RANGE, MAX_HEAL_TARGETS, MAX_MOVEMENT_SPELL_RANGE, UPGRADE_IDS } from './spellUpgrades'
+import { DAMAGE_UPGRADE_RULES, FREEZE_DAMAGE_PER_LEVEL, MAX_FREEZE_DAMAGE_LEVEL, MAX_FREEZE_DURATION, MAX_HEAL_LEVEL, MAX_HEAL_RANGE, MAX_HEAL_TARGETS, MAX_MOVEMENT_SPELL_RANGE, MAX_SHIELD_DURATION, MAX_SHIELD_REDUCTION_LEVEL, UPGRADE_IDS } from './spellUpgrades'
 import type { DamageSpellId } from './spellUpgrades'
 
 const damageUpgradeSchema = (spellId: DamageSpellId) => z.object({
@@ -33,7 +33,9 @@ const monsterSchema = z.object({
   frozenDamagePercent: z.number().positive()
     .max((MAX_FREEZE_DAMAGE_LEVEL - 1) * FREEZE_DAMAGE_PER_LEVEL)
     .refine(percent => Number.isInteger(percent / FREEZE_DAMAGE_PER_LEVEL)).optional(),
-})
+  shieldTurns: z.number().int().min(1).max(MAX_SHIELD_DURATION).optional(),
+  shieldReductionPercent: z.number().int().min(25).max(100).multipleOf(25).optional(),
+}).refine(monster => (monster.shieldTurns === undefined) === (monster.shieldReductionPercent === undefined))
 
 export const persistedGameStateSchema = z.object({
   width: z.number().int().positive(),
@@ -66,14 +68,25 @@ export const persistedGameStateSchema = z.object({
     freeze: z.object({
       duration: z.number().int().min(1).max(MAX_FREEZE_DURATION).optional(),
       damage: z.number().int().min(1).max(MAX_FREEZE_DAMAGE_LEVEL).optional()
+    }).optional(),
+    shield: z.object({
+      duration: z.number().int().min(1).max(MAX_SHIELD_DURATION).optional(),
+      reduction: z.number().int().min(1).max(MAX_SHIELD_REDUCTION_LEVEL).optional()
+    }).optional(),
+    backstab: z.object({
+      range: z.number().int().min(1).max(MAX_MOVEMENT_SPELL_RANGE).optional(),
+      damage: z.number().int().min(1).max(DAMAGE_UPGRADE_RULES.backstab.maxLevel).optional()
     }).optional()
   }).default({}),
   shop: z.object({
     upgrades: z.array(z.enum(UPGRADE_IDS)).max(2).refine(ids => new Set(ids).size === ids.length),
     spells: z.array(persistedSpellIdSchema.nullable()).max(4)
       .refine(ids => new Set(ids.filter(id => id !== null)).size === ids.filter(id => id !== null).length),
-    upgradePurchased: z.boolean()
-  }).nullable().default(null),
+    upgradePurchased: z.boolean(),
+    purchasedUpgrade: z.enum(UPGRADE_IDS).optional()
+  }).refine(shop => shop.purchasedUpgrade === undefined
+    || (shop.upgradePurchased && shop.upgrades.includes(shop.purchasedUpgrade)),
+  'The purchased upgrade must be an offered upgrade.').nullable().default(null),
   lastShopTurn: z.number().int().nonnegative().nullable().default(null),
   gameOver: z.boolean(),
   gameOverReason: z.enum(['board-full', 'no-friendly-monsters']).optional(),
@@ -87,4 +100,4 @@ export const gameStateSchema = persistedGameStateSchema.extend({
   && state.height === state.config.boardHeight,
 'The saved board does not match its configuration.')
 
-export const spawnHistorySchema = z.array(spawnEntrySchema).max(7)
+export const spawnHistorySchema = z.array(z.union([spawnEntrySchema, z.object({ kind: z.literal('shop') })])).max(7)

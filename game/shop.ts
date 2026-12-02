@@ -65,7 +65,7 @@ export function buyUpgrade(state: GameState, id: UpgradeId): ShopResult {
       ...state,
       xp: state.xp - price,
       spellUpgrades: upgrade.apply(state.spellUpgrades, level + 1),
-      shop: { ...shop, upgradePurchased: true }
+      shop: { ...shop, upgradePurchased: true, purchasedUpgrade: id }
     }
   }
 }

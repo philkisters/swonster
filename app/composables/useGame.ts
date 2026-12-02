@@ -8,7 +8,7 @@ import type { HealthChange } from '~~/game/healthChanges'
 import { castSpell } from '~~/game/spells'
 import { getTargetCells } from '~~/game/targeting'
 import type { Target } from '~~/game/targeting'
-import type { Direction, GameEvent, GameState, SpawnEntry, SpellId } from '~~/game/types'
+import type { Direction, GameEvent, GameState, SpawnEntry, SpellId, TimelineEntry } from '~~/game/types'
 import type { GameConfig } from '~~/game/config'
 import { DEFAULT_GAME_CONFIG, DEFAULT_RNG_SEED } from '~~/game/config'
 import { chooseRunSeed } from '~~/game/rng'
@@ -37,6 +37,7 @@ interface PendingTurn {
   activeHealthChanges: HealthChange[]
   counterHealthChanges: HealthChange[]
   spawnedEntry: SpawnEntry | null
+  timelineEntry: TimelineEntry | null
 }
 
 export type GameAction
@@ -47,11 +48,11 @@ export type GameAction
     | { type: 'shop-sell', slot: number }
     | { type: 'shop-leave' }
 
-const HEALTH_SPELLS: ReadonlySet<SpellId> = new Set(['fireball', 'fireballBarrage', 'heal'])
+const HEALTH_SPELLS: ReadonlySet<SpellId> = new Set(['fireball', 'fireballBarrage', 'heal', 'backstab'])
 
-export function useGame(onAction?: (action: GameAction, state: GameState, history: SpawnEntry[]) => void) {
+export function useGame(onAction?: (action: GameAction, state: GameState, history: TimelineEntry[]) => void) {
   const state = ref<GameState>(createInitialState(DEFAULT_RNG_SEED))
-  const spawnHistory = ref<SpawnEntry[]>(createSpawnHistory(state.value))
+  const spawnHistory = ref<TimelineEntry[]>(createSpawnHistory(state.value))
   const attackAnimations = ref<AttackAnimation[]>([])
   const mergeAnimations = ref<string[]>([])
   const pendingTurn = ref<PendingTurn | null>(null)
@@ -77,10 +78,11 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     const spawnedEntry = result.events.some(event => event.type === 'spawn')
       ? state.value.spawnQueue[0] ?? null
       : null
+    const timelineEntry: TimelineEntry | null = result.state.shop ? { kind: 'shop' } : spawnedEntry
     onAction?.(
       { type: 'move', direction },
       result.state,
-      spawnedEntry ? [...spawnHistory.value, spawnedEntry].slice(-7) : spawnHistory.value.slice(-7),
+      timelineEntry ? [...spawnHistory.value, timelineEntry].slice(-7) : spawnHistory.value.slice(-7),
     )
 
     const stateAfterActiveAttacks = result.stateAfterActiveAttacks
@@ -108,7 +110,8 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
         stateAfterActiveAttacks.cells
       ),
       counterHealthChanges: getHealthChanges(stateAfterActiveAttacks.cells, result.state.cells),
-      spawnedEntry
+      spawnedEntry,
+      timelineEntry
     }
     isAnimating.value = true
     mergeAnimations.value = result.events.flatMap(event => event.type === 'merge' ? [event.resultId] : [])
@@ -239,7 +242,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     return seed
   }
 
-  function restore(savedState: GameState, history: SpawnEntry[]) {
+  function restore(savedState: GameState, history: TimelineEntry[]) {
     clearTimeout(mergeDelay)
     mergeDelay = undefined
     state.value = savedState
@@ -262,9 +265,10 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     attackAnimations.value = []
     animationPhase.value = null
     pendingTurn.value = null
-    if (pending.spawnedEntry) {
-      spawnHistory.value = [...spawnHistory.value, pending.spawnedEntry]
-    } else {
+    if (pending.timelineEntry) {
+      spawnHistory.value = [...spawnHistory.value, pending.timelineEntry]
+    }
+    if (!pending.spawnedEntry) {
       isAnimating.value = false
     }
   }

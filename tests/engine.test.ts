@@ -132,6 +132,19 @@ describe('game-over conditions', () => {
     expect(result.events.at(-1)).toEqual({ type: 'gameOver', reason: 'board-full' })
   })
 
+  it('opens the shop instead of requiring a free cell on a shop turn', () => {
+    const state = createState([
+      [0, createMonster('player', 'player')],
+      [1, createMonster('enemy', 'enemy')]
+    ])
+    state.xp = 20
+    const result = executeTurn(state, 'right')
+    expect(result.state.gameOver).toBe(false)
+    expect(result.state.shop).toBeTruthy()
+    expect(result.state.spawnQueue).toBe(state.spawnQueue)
+    expect(result.events.some(event => event.type === 'spawn')).toBe(false)
+  })
+
   it('continues when a valid spawn fills the final free cell', () => {
     const state = createState([
       [0, createMonster('player', 'player', { movable: true })]

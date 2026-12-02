@@ -20,6 +20,8 @@ export interface SpellUpgrades {
   swap?: MovementSpellUpgrades
   heal?: { healing?: number, targets?: number, range?: number }
   freeze?: { duration?: number, damage?: number }
+  shield?: { duration?: number, reduction?: number }
+  backstab?: { range?: number, damage?: number }
 }
 
 export interface Monster {
@@ -35,6 +37,8 @@ export interface Monster {
   /** Turns the monster stays frozen in place; absent when it is not frozen. */
   frozenTurns?: number
   frozenDamagePercent?: number
+  shieldTurns?: number
+  shieldReductionPercent?: number
 }
 
 export interface SpawnEntry {
@@ -43,10 +47,13 @@ export interface SpawnEntry {
   tier: number
 }
 
+export type TimelineEntry = SpawnEntry | { kind: 'shop' }
+
 export interface ShopState {
   upgrades: UpgradeId[]
   spells: (SpellId | null)[]
   upgradePurchased: boolean
+  purchasedUpgrade?: UpgradeId
 }
 
 export interface GameState {

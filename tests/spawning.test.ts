@@ -313,6 +313,11 @@ describe('deterministic spawn timeline', () => {
       // The position selection consumes one RNG value before generating the entry.
       nextSeed(state.rngSeed), 0, config, state.turn + state.spawnQueue.length
     ).entry)
+    const withShops = { ...state, lastShopTurn: 99, config: { ...config, shopInterval: 3 } }
+    const withShopsRefill = spawnNextMonster(withShops)
+    expect(withShopsRefill.spawnQueue.at(-1)).toEqual(nextSpawnEntry(
+      nextSeed(withShops.rngSeed), 0, withShops.config, 145
+    ).entry)
   })
 
   it('retires low tiers, keeps the maximum tier in the endgame, and handles no friendly spawns', () => {

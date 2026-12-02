@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const SPELL_IDS = [
   'fireball', 'fireballBarrage', 'move', 'swap',
-  'typeChange', 'fusion', 'convertEnemy', 'heal', 'evolve', 'rock', 'freeze'
+  'typeChange', 'fusion', 'convertEnemy', 'heal', 'evolve', 'rock', 'freeze', 'shield', 'backstab'
 ] as const
 export const spellIdSchema = z.enum(SPELL_IDS)
 const legacySpellIdSchema = z.enum([...SPELL_IDS, 'superMove', 'superSwap'])

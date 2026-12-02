@@ -1,6 +1,7 @@
 import {
   DEFAULT_GAME_CONFIG,
   DEFAULT_RNG_SEED,
+  SHOP_INTERVAL,
   getMonsterDefinition,
   getMonsterStats,
   getMonsterTypeIds
@@ -8,7 +9,25 @@ import {
 import type { GameConfig } from './config'
 import { nextSeed } from './rng'
 import { pickEnemyTier } from './spawn'
-import type { GameEvent, GameState, Monster, SpawnEntry, SpawnKind } from './types'
+import type { GameEvent, GameState, Monster, SpawnEntry, SpawnKind, TimelineEntry } from './types'
+
+export function getUpcomingTimeline(state: Pick<GameState, 'spawnQueue' | 'turn' | 'lastShopTurn' | 'config'>, limit: number): TimelineEntry[] {
+  const items: TimelineEntry[] = []
+  const interval = (state.config ?? DEFAULT_GAME_CONFIG).shopInterval ?? SHOP_INTERVAL
+  let nextShopTurn = state.lastShopTurn == null ? null : state.lastShopTurn + interval
+  let queueIndex = 0
+  for (let turn = state.turn + 1; items.length < limit; turn++) {
+    if (nextShopTurn !== null && turn >= nextShopTurn) {
+      items.push({ kind: 'shop' })
+      nextShopTurn = turn + interval
+    } else {
+      const spawn = state.spawnQueue[queueIndex++]
+      if (!spawn) break
+      items.push(spawn)
+    }
+  }
+  return items
+}
 
 export function nextSpawnEntry(seed: number, turnsSinceUnlock = 0, config: GameConfig = DEFAULT_GAME_CONFIG, spawnTurn = 0): { entry: SpawnEntry, rngSeed: number } {
   let rngSeed = nextSeed(seed)
@@ -114,7 +133,13 @@ export function spawnNextMonster(state: GameState): {
   const turnsSinceUnlock = state.enemyTierUnlockTurn === null
     ? 0
     : state.turn - state.enemyTierUnlockTurn
-  const next = nextSpawnEntry(positionSeed, turnsSinceUnlock, state.config, state.turn + state.spawnQueue.length)
+  let spawnTurn = state.turn + state.spawnQueue.length
+  const interval = (state.config ?? DEFAULT_GAME_CONFIG).shopInterval ?? SHOP_INTERVAL
+  const nextShopTurn = state.lastShopTurn == null ? null : state.lastShopTurn + interval
+  if (interval > 1 && nextShopTurn !== null && nextShopTurn <= spawnTurn) {
+    spawnTurn += Math.floor((spawnTurn - nextShopTurn) / (interval - 1)) + 1
+  }
+  const next = nextSpawnEntry(positionSeed, turnsSinceUnlock, state.config, spawnTurn)
 
   return {
     cells,

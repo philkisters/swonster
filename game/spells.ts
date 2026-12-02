@@ -7,8 +7,8 @@ import {
 } from './config'
 import { freezeMonster, isFrozen } from './freezing'
 import { createRock, isObstacle, ROCK_HITS } from './obstacles'
-import { openScheduledShop } from './shop'
-import { getFreezeDamagePercent, getFreezeDuration, getHealPercent, getHealRange, getHealTargetCount, getMovementSpellRange, getSpellDamagePercent } from './spellUpgrades'
+import { getFreezeDamagePercent, getFreezeDuration, getHealPercent, getHealRange, getHealTargetCount, getSpellRange, getShieldDuration, getShieldReductionPercent, getSpellDamagePercent } from './spellUpgrades'
+import { isShielded, reduceShieldedDamage } from './shielding'
 import { getTargetCells, isValidSelection } from './targeting'
 import type { Target, TargetStep } from './targeting'
 import type { GameState, Monster, SpellId, SpellUpgrades } from './types'
@@ -32,6 +32,11 @@ function fireball(state: GameState, target: Target): GameState {
 
 function fireballBarrage(state: GameState, line: Target): GameState {
   return damage(state, getTargetCells(state, line), getSpellDamagePercent('fireballBarrage', state.spellUpgrades))
+}
+
+function backstab(state: GameState, attacker: Target, target: Target): GameState {
+  const amount = Math.ceil(monsterAt(state, attacker).atk * getSpellDamagePercent('backstab', state.spellUpgrades) / 100)
+  return damageMonster(state, target.index, amount)
 }
 
 function move(state: GameState, from: Target, to: Target): GameState {
@@ -90,6 +95,14 @@ function freeze(state: GameState, target: Target): GameState {
   return withCells(state, [target.index, freezeMonster(monsterAt(state, target), getFreezeDuration(state.spellUpgrades), getFreezeDamagePercent(state.spellUpgrades))])
 }
 
+function shield(state: GameState, target: Target): GameState {
+  return withCells(state, [target.index, {
+    ...monsterAt(state, target),
+    shieldTurns: getShieldDuration(state.spellUpgrades),
+    shieldReductionPercent: getShieldReductionPercent(state.spellUpgrades)
+  }])
+}
+
 export const SPELLS: Record<SpellId, SpellDefinition> = {
   fireball: {
     name: 'Fireball',
@@ -107,27 +120,27 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   },
   move: {
     name: 'Move',
-    description: upgrades => `Moves ${upgrades.move?.enemyTargeting ? 'any monster, friend or foe,' : 'one of your monsters'} to a free cell within range ${getMovementSpellRange('move', upgrades)}, including diagonally.`,
+    description: upgrades => `Moves ${upgrades.move?.enemyTargeting ? 'any monster, friend or foe,' : 'one of your monsters'} to a free cell within range ${getSpellRange('move', upgrades)}, including diagonally.`,
     cost: 5,
     targets: upgrades => [
       upgrades.move?.enemyTargeting
         ? { kind: 'anyMonster', prompt: 'Pick any monster' }
         : { kind: 'ownMonster', prompt: 'Pick one of your monsters' },
-      { kind: 'freeCell', prompt: 'Pick a free cell within range to move it to', range: { fromStep: 0, distance: getMovementSpellRange('move', upgrades) } }
+      { kind: 'freeCell', prompt: 'Pick a free cell within range to move it to', range: { fromStep: 0, distance: getSpellRange('move', upgrades) } }
     ],
     cast: move
   },
   swap: {
     name: 'Swap',
-    description: upgrades => `Swaps the places of ${upgrades.swap?.enemyTargeting ? 'any two monsters, friend or foe,' : 'two of your monsters'} within range ${getMovementSpellRange('swap', upgrades)}, including diagonally.`,
+    description: upgrades => `Swaps the places of ${upgrades.swap?.enemyTargeting ? 'any two monsters, friend or foe,' : 'two of your monsters'} within range ${getSpellRange('swap', upgrades)}, including diagonally.`,
     cost: 5,
     targets: upgrades => [
       upgrades.swap?.enemyTargeting
         ? { kind: 'anyMonster', prompt: 'Pick any monster' }
         : { kind: 'ownMonster', prompt: 'Pick one of your monsters' },
       upgrades.swap?.enemyTargeting
-        ? { kind: 'anyMonster', prompt: 'Pick a monster within range to swap with', range: { fromStep: 0, distance: getMovementSpellRange('swap', upgrades) } }
-        : { kind: 'ownMonster', prompt: 'Pick a monster of yours within range to swap with', range: { fromStep: 0, distance: getMovementSpellRange('swap', upgrades) } }
+        ? { kind: 'anyMonster', prompt: 'Pick a monster within range to swap with', range: { fromStep: 0, distance: getSpellRange('swap', upgrades) } }
+        : { kind: 'ownMonster', prompt: 'Pick a monster of yours within range to swap with', range: { fromStep: 0, distance: getSpellRange('swap', upgrades) } }
     ],
     cast: swap
   },
@@ -197,6 +210,27 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
       accepts: monster => !isFrozen(monster)
     }],
     cast: freeze
+  },
+  shield: {
+    name: 'Shield',
+    description: upgrades => `Shields one of your monsters for ${getShieldDuration(upgrades)} valid turn(s), reducing incoming damage by ${getShieldReductionPercent(upgrades)}%. Remaining damage is rounded up.`,
+    cost: 5,
+    targets: [{
+      kind: 'ownMonster',
+      prompt: 'Pick one of your monsters to shield',
+      accepts: monster => !isShielded(monster)
+    }],
+    cast: shield
+  },
+  backstab: {
+    name: 'Backstab',
+    description: upgrades => `One of your unfrozen monsters attacks an enemy within range ${getSpellRange('backstab', upgrades)}, including diagonally, for ${getSpellDamagePercent('backstab', upgrades)}% of its attack, rounded up. Neither monster moves or counterattacks.`,
+    cost: 5,
+    targets: upgrades => [
+      { kind: 'ownMonster', prompt: 'Pick one of your monsters to attack', accepts: monster => !isFrozen(monster) },
+      { kind: 'enemyMonster', prompt: 'Pick an enemy within range', range: { fromStep: 0, distance: getSpellRange('backstab', upgrades) } }
+    ],
+    cast: backstab
   }
 }
 
@@ -238,10 +272,10 @@ export function castSpell(state: GameState, slot: number, targets: Target[]): Sp
   )
 
   return {
-    state: openScheduledShop({
+    state: {
       ...next,
       enemyTierUnlockTurn: next.enemyTierUnlockTurn ?? (reachedUnlockTier ? next.turn : null)
-    }),
+    },
     valid: true
   }
 }
@@ -277,19 +311,21 @@ function damage(state: GameState, indices: number[], percent: number): GameState
     const monster = state.cells[index]
     if (monster == null || isObstacle(monster)) continue
 
-    const damage = Math.ceil(monster.maxHp * percent / 100)
-    if (monster.hp > damage) {
-      next = withCells(next, [index, { ...monster, hp: monster.hp - damage }])
-      continue
-    }
-
-    next = withCells(next, [index, null])
-    if (monster.faction === 'enemy') {
-      next = rewardDefeat(next, monster)
-    }
+    next = damageMonster(next, index, Math.ceil(monster.maxHp * percent / 100))
   }
 
   return next
+}
+
+function damageMonster(state: GameState, index: number, amount: number): GameState {
+  const monster = state.cells[index]
+  if (!monster || isObstacle(monster)) return state
+  const damage = reduceShieldedDamage(monster, amount)
+  if (monster.hp > damage) {
+    return withCells(state, [index, { ...monster, hp: monster.hp - damage }])
+  }
+  const next = withCells(state, [index, null])
+  return monster.faction === 'enemy' ? rewardDefeat(next, monster) : next
 }
 
 function rewardDefeat(state: GameState, enemy: Monster): GameState {

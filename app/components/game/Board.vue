@@ -106,6 +106,7 @@ import type { GameConfig } from '~~/game/config'
 import { isFrozen } from '~~/game/freezing'
 import { getDirectionFromSwipe } from '~~/game/input'
 import { isObstacle } from '~~/game/obstacles'
+import { isShielded } from '~~/game/shielding'
 import { getSpellSprite } from '~~/game/spells'
 import { getTargetCells, isSameTarget, isWithinCellRange } from '~~/game/targeting'
 import type { Target } from '~~/game/targeting'
@@ -203,8 +204,9 @@ function getCellLabel(monster: Readonly<Monster> | null, index: number): string 
   const name = getMonsterDefinition(monster.typeId, props.state.config).name
   const side = monster.faction === 'player' ? 'Ally' : 'Enemy'
   const frozen = isFrozen(monster) ? `, frozen for ${monster.frozenTurns} more ${monster.frozenTurns === 1 ? 'turn' : 'turns'}` : ''
+  const shield = isShielded(monster) ? `, shielded for ${monster.shieldTurns} more ${monster.shieldTurns === 1 ? 'turn' : 'turns'} with ${monster.shieldReductionPercent}% damage reduction` : ''
 
-  return `${name}, ${side}, tier ${monster.tier}, HP ${monster.hp} of ${monster.maxHp}, attack ${monster.atk}${frozen}${rangeLabel}`
+  return `${name}, ${side}, tier ${monster.tier}, HP ${monster.hp} of ${monster.maxHp}, attack ${monster.atk}${frozen}${shield}${rangeLabel}`
 }
 
 function getGridArea(index: number): string {

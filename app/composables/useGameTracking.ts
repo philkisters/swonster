@@ -19,7 +19,7 @@ import {
   where,
 } from 'firebase/firestore'
 import type { DocumentReference, Firestore } from 'firebase/firestore'
-import type { GameState, SpawnEntry } from '~~/game/types'
+import type { GameState, TimelineEntry } from '~~/game/types'
 import { gameStateSchema, persistedGameStateSchema, spawnHistorySchema } from '../../game/stateValidation'
 import { parseAvailableConfig } from '../../game/configValidation'
 import type { AvailableConfig } from '../../game/configValidation'
@@ -60,7 +60,7 @@ interface Session {
 
 export interface SavedGame {
   state: GameState
-  history: SpawnEntry[]
+  history: TimelineEntry[]
   config: AvailableConfig
   usesArchivedConfig: boolean
 }
@@ -276,7 +276,7 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     }
   }
 
-  async function begin(initialSeed: number, config: AvailableConfig, state: unknown, history: readonly SpawnEntry[]) {
+  async function begin(initialSeed: number, config: AvailableConfig, state: unknown, history: readonly TimelineEntry[]) {
     if (!saveGames) return
     if (!database || !playerId || !ready.value) throw new Error('Connect to Firebase before starting a game.')
     await end()
@@ -323,7 +323,7 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     session = { reference, step: 0, highScore: 0, ended: false }
   }
 
-  function record(action: GameAction, state: GameState, history: SpawnEntry[]) {
+  function record(action: GameAction, state: GameState, history: TimelineEntry[]) {
     if (!saveGames || !database || !playerId || !session || session.ended || writeFailure) return
     const firestore = database
     const current = session
