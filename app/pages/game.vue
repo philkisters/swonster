@@ -5,6 +5,7 @@
       :score="state.score"
       :gold="state.gold"
       :xp="state.xp"
+      :inert="!!state.shop"
       @end-game="returnToMenu"
     />
     <p v-if="trackingError" class="game-tracking-error" role="alert">{{ trackingError }}</p>
@@ -34,22 +35,34 @@
       class="play-area"
       aria-label="Game"
     >
-      <div class="game-board-column">
-        <GameSpawnTimeline
-          :history="spawnHistory"
-          :queue="state.spawnQueue"
-          :turn="state.turn"
-          :config="state.config"
-        />
+      <div class="game-board-column" @keydown="onShopKeydown">
+        <div class="game-timeline-wrapper">
+          <GameSpawnTimeline
+            class="game-timeline-underlay"
+            :history="spawnHistory"
+            :queue="state.spawnQueue"
+            :turn="state.turn"
+            :config="state.config"
+            :inert="!!state.shop"
+          />
+          <section v-if="shopVisible" class="game-shop-summary" aria-label="Shop currency">
+            <span>Gold <strong>{{ state.gold }}</strong></span>
+            <span>XP <strong>{{ state.xp }}</strong></span>
+            <button v-if="trackingError" ref="shopLeaveButton" type="button" @click="returnToMenu">Return to menu</button>
+            <button v-else ref="shopLeaveButton" type="button" @click="shopAction({ type: 'shop-leave' })">Leave shop</button>
+          </section>
+        </div>
 
         <div class="game-board-wrapper">
           <GameBoard
+            class="game-board-underlay"
             :state="state"
             :attack-animations="attackAnimations"
             :merge-animations="mergeAnimations"
             :targeting="levelTargeting ?? targeting"
             :spell-effect="spellEffect"
             :health-popups="healthPopups"
+            :inert="!!state.shop"
             @pick="pickOnBoard"
             @spell-effect-done="finishSpellEffect"
             @health-popup-done="finishHealthPopup"
@@ -57,6 +70,14 @@
             @attack-animations-done="finishAttackAnimations"
             @spawn-animation-done="finishSpawnAnimation"
             @move="moveWhenReady"
+          />
+          <GameShop
+            v-if="shopVisible && state.shop"
+            :state="state"
+            :shop="state.shop"
+            :error="trackingError"
+            @upgrade="shopAction({ type: 'shop-upgrade', upgradeId: $event })"
+            @buy="shopAction({ type: 'shop-buy', offer: $event })"
           />
           <GameTutorial v-if="showTutorial" @close="showTutorial = false" />
           <section
@@ -94,15 +115,19 @@
         <GameSpellBar
           :cards="spellCards"
           :targeting="targeting"
-          :disabled="showTutorial || state.gameOver || !!trackingError"
+          :shop-sale-prices="shopSalePrices"
+          :disabled="showTutorial || state.gameOver || !!trackingError || (!!state.shop && isAnimating)"
           @select="selectSpellCard"
           @cancel="cancelSpell"
+          @confirm="confirmSpell"
+          @sell="shopAction({ type: 'shop-sell', slot: $event })"
         />
         <LazyGameCheatMenu
           v-if="cheatsEnabled"
           :level-tool="levelTool"
-          :cost-modifier="state.config?.spellCostModifier"
-          :disabled="showTutorial || state.gameOver"
+          :spell-upgrades="state.spellUpgrades"
+          :disabled="showTutorial || state.gameOver || !!state.shop"
+          :inert="!!state.shop"
           @gold="giveGold"
           @spell="giveSpell"
           @level-tool="pickLevelTool"
@@ -134,6 +159,7 @@
 
 <script setup lang="ts">
 import type { Target } from '../../game/targeting'
+import { getSpellSalePrice } from '../../game/shop'
 import type { Direction, GameState, SpawnEntry } from '../../game/types'
 import type { AvailableConfig } from '../../game/configValidation'
 import { areCheatsEnabled } from '~/composables/useCheats'
@@ -166,6 +192,7 @@ const {
   isAnimating,
   move,
   cast,
+  shopAction,
   patch,
   restart,
   restore,
@@ -176,13 +203,20 @@ const {
   finishHealthPopup
 } = useGame(record)
 
+const shopVisible = computed(() => !!state.value.shop && !isAnimating.value)
+const shopSalePrices = computed(() => shopVisible.value
+  ? state.value.spellSlots.map(spell => spell ? getSpellSalePrice(spell, state.value) : null)
+  : undefined)
+const shopLeaveButton = ref<HTMLButtonElement | null>(null)
+
 const {
   cards: spellCards,
   targeting,
   select: selectSpell,
   pick: pickTarget,
-  cancel: cancelSpell
-} = useSpellCasting(state, isAnimating, cast)
+  cancel: cancelSpell,
+  confirm: confirmSpell
+} = useSpellCasting(state, computed(() => isAnimating.value || !!state.value.shop), cast)
 
 const {
   enabled: cheatsEnabled,
@@ -199,8 +233,26 @@ watch(trackingError, (message) => {
   if (message) cancelSpell()
 })
 
+watch(() => state.value.shop, (shop) => {
+  if (shop) {
+    cancelSpell()
+    stopLevelTool()
+  }
+})
+
+watch(shopVisible, async (visible) => {
+  if (visible) {
+    await nextTick()
+    shopLeaveButton.value?.focus()
+  }
+})
+
+function onShopKeydown(event: KeyboardEvent) {
+  if (state.value.shop) event.stopPropagation()
+}
+
 function moveWhenReady(direction: Direction) {
-  if (gameReady.value && !trackingError.value && !showTutorial.value && !targeting.value && !levelTool.value) move(direction)
+  if (gameReady.value && !trackingError.value && !showTutorial.value && !targeting.value && !levelTool.value && !state.value.shop) move(direction)
 }
 
 function pickOnBoard(target: Target) {
@@ -339,8 +391,49 @@ useGameInput(moveWhenReady, cancelTargeting)
   gap: 0.75rem;
 }
 
-.game-board-wrapper {
+.game-board-wrapper,
+.game-timeline-wrapper {
   position: relative;
+}
+
+.game-board-underlay,
+.game-timeline-underlay {
+  position: relative;
+  z-index: 0;
+}
+
+.game-shop-summary {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: 1rem;
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+  font-size: clamp(0.75rem, 3vw, 1rem);
+  inset: 0;
+}
+
+.game-shop-summary span {
+  display: grid;
+  text-align: center;
+}
+
+.game-shop-summary strong {
+  font-size: 1.15em;
+}
+
+.game-shop-summary button {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--ui-border-accented);
+  border-radius: 0.7rem;
+  background: var(--ui-bg);
+  font-weight: 750;
+  cursor: pointer;
 }
 
 .eyebrow {

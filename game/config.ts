@@ -32,6 +32,7 @@ export const FRIENDLY_MERGE_SCORE_MULTIPLIER = 2
 export const ENEMY_TIER_UNLOCK_PLAYER_TIER = 3
 export const SPELL_SLOT_COUNT = 4
 export const SPELL_REFILL_INTERVAL = 10
+export const SHOP_INTERVAL = 10
 
 export const MONSTER_TYPES: Record<string, MonsterTypeDefinition> = {
   dragon: {
@@ -85,6 +86,7 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   friendlyMergeScoreMultiplier: FRIENDLY_MERGE_SCORE_MULTIPLIER,
   spellSlotCount: SPELL_SLOT_COUNT,
   spellRefillInterval: SPELL_REFILL_INTERVAL,
+  shopInterval: SHOP_INTERVAL,
   availableSpells: [...SPELL_IDS],
   spellCostModifier: 1,
   monsterTypes: MONSTER_TYPES,

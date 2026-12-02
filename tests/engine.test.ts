@@ -38,6 +38,7 @@ function createState(monsters: [number, Monster][]): GameState {
     score: 0,
     gold: 0,
     xp: 0,
+    spellUpgrades: {},
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...spawnState,
@@ -46,7 +47,7 @@ function createState(monsters: [number, Monster][]): GameState {
 }
 
 describe('game-over conditions', () => {
-  it('uses the run configuration for combat rewards and spell refills', () => {
+  it('uses the run configuration for combat rewards', () => {
     const state = createState([
       [0, createMonster('player', 'player', { atk: 10 })],
       [1, createMonster('enemy', 'enemy', { hp: 1 })]
@@ -59,7 +60,7 @@ describe('game-over conditions', () => {
 
     const result = executeTurn(state, 'right')
     expect(result.state).toMatchObject({ score: 40, gold: 7, xp: 9 })
-    expect(result.state.spellSlots.filter(Boolean)).toHaveLength(1)
+    expect(result.state.spellSlots.filter(Boolean)).toHaveLength(0)
   })
 
   it('spawns normally when the last friendly monster dies', () => {

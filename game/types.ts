@@ -1,11 +1,26 @@
 import type { GameConfig } from './config'
 import type { SPELL_IDS } from './configValidation'
+import type { UpgradeId } from './spellUpgrades'
 
 export type Direction = 'up' | 'down' | 'left' | 'right'
 export type Faction = 'player' | 'enemy' | 'neutral'
 export type SpawnKind = 'friend' | 'enemy' | 'boss'
 export type GameOverReason = 'board-full' | 'no-friendly-monsters'
 export type SpellId = typeof SPELL_IDS[number]
+
+export interface MovementSpellUpgrades {
+  enemyTargeting?: boolean
+  range?: number
+}
+
+export interface SpellUpgrades {
+  fireball?: { damage: number }
+  fireballBarrage?: { damage: number }
+  move?: MovementSpellUpgrades
+  swap?: MovementSpellUpgrades
+  heal?: { healing?: number, targets?: number, range?: number }
+  freeze?: { duration?: number, damage?: number }
+}
 
 export interface Monster {
   id: string
@@ -19,12 +34,19 @@ export interface Monster {
   isBoss?: boolean
   /** Turns the monster stays frozen in place; absent when it is not frozen. */
   frozenTurns?: number
+  frozenDamagePercent?: number
 }
 
 export interface SpawnEntry {
   kind: SpawnKind
   typeId: string
   tier: number
+}
+
+export interface ShopState {
+  upgrades: UpgradeId[]
+  spells: (SpellId | null)[]
+  upgradePurchased: boolean
 }
 
 export interface GameState {
@@ -41,6 +63,8 @@ export interface GameState {
   rngSeed: number
   spellSlots: (SpellId | null)[]
   spellRngSeed: number
+  spellUpgrades: SpellUpgrades
+  shop?: ShopState | null
   gameOver: boolean
   gameOverReason?: GameOverReason
 }

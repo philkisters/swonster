@@ -62,7 +62,7 @@
             class="game-cheats-spell"
             :disabled="disabled"
             :title="`${spell.name}: ${spell.description}`"
-            :aria-label="`Offer ${spell.name}, ${spell.cost} gold`"
+            :aria-label="`Add ${spell.name} to bank`"
             @click="emit('spell', spell.id)"
           >
             <img
@@ -72,14 +72,13 @@
               draggable="false"
             >
             <span class="game-cheats-spell-name">{{ spell.name }}</span>
-            <span class="game-cheats-spell-cost">{{ spell.cost }}</span>
           </button>
         </li>
       </ul>
     </div>
 
     <p class="game-cheats-note">
-      A spell goes into the first empty slot, or replaces the last one, and is bought like any other.
+      A spell goes into the first empty bank slot, or replaces the last one, and can be cast for free.
       While cheats are on, games are not saved to Firebase.
     </p>
   </details>
@@ -87,8 +86,8 @@
 
 <script setup lang="ts">
 import { SPELL_IDS } from '~~/game/configValidation'
-import { getSpellCost, getSpellSprite, SPELLS } from '~~/game/spells'
-import type { SpellId } from '~~/game/types'
+import { getSpellDescription, getSpellSprite, SPELLS } from '~~/game/spells'
+import type { SpellId, SpellUpgrades } from '~~/game/types'
 import type { LevelTool } from '~/composables/useCheats'
 
 const GOLD_AMOUNTS = [10, 100, 1000]
@@ -99,7 +98,7 @@ const LEVEL_TOOLS: { id: LevelTool, label: string, icon: string }[] = [
 
 const props = defineProps<{
   levelTool: LevelTool | null
-  costModifier?: number
+  spellUpgrades: Readonly<SpellUpgrades>
   disabled?: boolean
 }>()
 const emit = defineEmits<{
@@ -113,8 +112,7 @@ const spriteUrl = useSpriteUrl()
 const spells = computed(() => SPELL_IDS.map(id => ({
   id,
   name: SPELLS[id].name,
-  description: SPELLS[id].description,
-  cost: getSpellCost(id, props.costModifier)
+  description: getSpellDescription(id, props.spellUpgrades)
 })))
 </script>
 
@@ -244,16 +242,6 @@ const spells = computed(() => SPELL_IDS.map(id => ({
   font-weight: 750;
   line-height: 1.1;
   text-align: center;
-}
-
-.game-cheats-spell-cost {
-  position: absolute;
-  top: 0.15rem;
-  right: 0.3rem;
-  color: var(--game-gold-text);
-  font-size: 0.65rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 800;
 }
 
 .game-cheats-note {

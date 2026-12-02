@@ -89,7 +89,7 @@ const tutorialSteps = [
   {
     icon: '✨',
     title: 'Spells',
-    description: 'Every 5 turns a new spell card appears below the board until all slots are full. Tap a card to buy it with gold, then pick its targets. Hold a card to read what it does.'
+    description: 'Visit the shop periodically to buy spells with gold and upgrades with XP. Bank up to four spells; tap one to cast it for free, or hold it to read what it does.'
   }
 ]
 const tutorialStep = ref(0)

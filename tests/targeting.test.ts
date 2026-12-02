@@ -74,4 +74,53 @@ describe('target options', () => {
     expect(isValidSelection(board, steps, [cell(5), cell(1)])).toBe(false)
     expect(isValidSelection(board, steps, [cell(0), cell(4)])).toBe(false)
   })
+
+  it('allows stopping at optional trailing picks without allowing duplicates or missing required picks', () => {
+    const steps: TargetStep[] = [
+      { kind: 'ownMonster', prompt: '' },
+      { kind: 'ownMonster', prompt: '', optional: true },
+      { kind: 'ownMonster', prompt: '', optional: true }
+    ]
+    const oneAlly = createBoard([[0, createMonster('ally', 'player')]])
+    expect(hasTargets(oneAlly, steps)).toBe(true)
+    expect(getTargetOptions(oneAlly, steps)).toEqual([cell(0)])
+    expect(isValidSelection(oneAlly, steps, [])).toBe(false)
+    expect(isValidSelection(oneAlly, steps, [cell(0)])).toBe(true)
+    expect(isValidSelection(board, steps, [cell(0), cell(4)])).toBe(true)
+    expect(isValidSelection(board, steps, [cell(0), cell(0)])).toBe(false)
+    expect(isValidSelection(board, steps, [cell(0), cell(4), cell(5)])).toBe(false)
+    expect(isValidSelection(board, steps, [cell(0), cell(4), cell(0), cell(4)])).toBe(false)
+  })
+
+  it('limits cell targets to neighboring cells without wrapping across rows', () => {
+    const ranged: TargetStep[] = [
+      { kind: 'ownMonster', prompt: '' },
+      { kind: 'freeCell', prompt: '', range: { fromStep: 0, distance: 1 } }
+    ]
+    const corner = createBoard([[2, createMonster('ally', 'player')]])
+
+    expect(getTargetOptions(corner, ranged, [cell(2)])).toEqual([cell(1), cell(4), cell(5)])
+    expect(isValidSelection(corner, ranged, [cell(2), cell(3)])).toBe(false)
+    expect(isValidSelection(corner, ranged, [cell(2), cell(4)])).toBe(true)
+  })
+
+  it('does not offer an initial monster with no valid neighboring partner', () => {
+    const ranged: TargetStep[] = [
+      { kind: 'ownMonster', prompt: '' },
+      {
+        kind: 'ownMonster',
+        prompt: '',
+        range: { fromStep: 0, distance: 1 },
+        accepts: (monster, [first]) => monster.tier === first?.tier
+      }
+    ]
+    const board = createBoard([
+      [0, createMonster('isolated', 'player')],
+      [5, createMonster('first', 'player', { tier: 2 })],
+      [8, createMonster('second', 'player', { tier: 2 })]
+    ])
+
+    expect(getTargetOptions(board, ranged)).toEqual([cell(5), cell(8)])
+    expect(getTargetOptions(board, ranged, [cell(0)])).toEqual([])
+  })
 })

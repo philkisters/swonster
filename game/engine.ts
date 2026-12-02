@@ -1,14 +1,14 @@
-import { DEFAULT_GAME_CONFIG } from './config'
+import { DEFAULT_GAME_CONFIG, getEnemyDefeatScore } from './config'
 import { resolveCombat } from './combat'
-import { thawCells } from './freezing'
+import { advanceFrozenCells } from './freezing'
 import { slideAndMerge } from './movement'
 import { spawnNextMonster } from './spawning'
-import { refillSpellSlot } from './spellSlots'
+import { openScheduledShop } from './shop'
 import type { Direction, GameState, TurnResult } from './types'
 
 export function executeTurn(state: GameState, direction: Direction): TurnResult {
   const config = state.config ?? DEFAULT_GAME_CONFIG
-  if (state.gameOver) {
+  if (state.gameOver || state.shop) {
     return { state, events: [], valid: false }
   }
 
@@ -23,7 +23,9 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
     return { state, events: [], valid: false }
   }
 
-  const rewards = combat.enemyDefeats
+  const freeze = advanceFrozenCells(combat.cells)
+  const frozenEnemyDeaths = freeze.deaths.filter(monster => monster.faction === 'enemy')
+  const rewards = combat.enemyDefeats + frozenEnemyDeaths.length
   const unlockedEnemyTiers = movement.events.some(event =>
     !config.enemySpawnCurve
     && event.type === 'merge'
@@ -36,7 +38,6 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
     cells: movement.cells,
     turn,
     score: state.score + movement.score,
-    ...(turn % config.spellRefillInterval === 0 ? refillSpellSlot(state, config) : {}),
     enemyTierUnlockTurn: state.enemyTierUnlockTurn ?? (unlockedEnemyTiers ? state.turn + 1 : null)
   }
   const stateAfterActiveAttacks: GameState = {
@@ -45,8 +46,9 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
   }
   const nextState: GameState = {
     ...stateAfterMovement,
-    cells: thawCells(combat.cells),
-    score: stateAfterMovement.score + combat.enemyDefeatScore,
+    cells: freeze.cells,
+    score: stateAfterMovement.score + combat.enemyDefeatScore
+      + frozenEnemyDeaths.reduce((score, monster) => score + getEnemyDefeatScore(monster.tier, config), 0),
     gold: state.gold + config.enemyDefeatReward.gold * rewards,
     xp: state.xp + config.enemyDefeatReward.xp * rewards
   }
@@ -60,7 +62,7 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
       stateAfterMovement,
       stateAfterActiveAttacks,
       stateBeforeSpawn: nextState,
-      events: [...movement.events, ...combat.events, { type: 'gameOver', reason: 'board-full' }],
+      events: [...movement.events, ...combat.events, ...freeze.events, { type: 'gameOver', reason: 'board-full' }],
       valid: true
     }
   }
@@ -75,13 +77,14 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
   return {
     state: noFriendlyMonsters
       ? { ...stateAfterSpawn, gameOver: true, gameOverReason: 'no-friendly-monsters' }
-      : stateAfterSpawn,
+      : openScheduledShop(stateAfterSpawn),
     stateAfterMovement,
     stateAfterActiveAttacks,
     stateBeforeSpawn: nextState,
     events: [
       ...movement.events,
       ...combat.events,
+      ...freeze.events,
       spawnEvent,
       ...(noFriendlyMonsters
         ? [{ type: 'gameOver' as const, reason: 'no-friendly-monsters' as const }]

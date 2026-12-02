@@ -30,12 +30,15 @@
         'board-cell--attack-right': getAttackAnimation(monster)?.direction === 'right',
         'board-cell--targetable': targetableCells.has(index),
         'board-cell--chosen': chosenCells.has(index),
+        'board-cell--in-range': targeting?.range && targetableCells.has(index),
+        'board-cell--out-of-range': outOfRangeCells.has(index),
         'board-cell--dimmed': isDimmed(index),
         'board-cell--line-preview': previewCells.has(index)
       }"
       role="gridcell"
-      :tabindex="targetableCells.has(index) ? 0 : undefined"
-      :aria-label="getCellLabel(monster)"
+      :tabindex="targetableCells.has(index) || chosenCells.has(index) ? 0 : undefined"
+      :aria-selected="targeting ? chosenCells.has(index) : undefined"
+      :aria-label="getCellLabel(monster, index)"
       @animationend="onAnimationEnd($event, monster)"
       @click="pickCell(index)"
       @keydown.enter.space.prevent="pickCell(index)"
@@ -104,7 +107,7 @@ import { isFrozen } from '~~/game/freezing'
 import { getDirectionFromSwipe } from '~~/game/input'
 import { isObstacle } from '~~/game/obstacles'
 import { getSpellSprite } from '~~/game/spells'
-import { getTargetCells, isSameTarget } from '~~/game/targeting'
+import { getTargetCells, isSameTarget, isWithinCellRange } from '~~/game/targeting'
 import type { Target } from '~~/game/targeting'
 import type { Direction, Monster, SpellId } from '~~/game/types'
 
@@ -125,6 +128,7 @@ interface AttackAnimation {
 interface Targeting {
   options: readonly Target[]
   chosen: readonly Target[]
+  range?: { origin: number, distance: number }
 }
 
 interface SpellEffect {
@@ -171,6 +175,13 @@ const targetableCells = computed(() => new Set(getCellIndices(props.targeting?.o
 const chosenCells = computed(() => new Map(
   getCellIndices(props.targeting?.chosen).map((index, order) => [index, order + 1] as const)
 ))
+const outOfRangeCells = computed(() => {
+  const range = props.targeting?.range
+  if (!range) return new Set<number>()
+  return new Set(props.state.cells.flatMap((_, index) =>
+    isWithinCellRange(props.state.width, range.origin, index, range.distance) ? [] : [index]
+  ))
+})
 const lineOptions = computed(() => props.targeting?.options.filter(target => target.shape !== 'cell') ?? [])
 const previewCells = computed(() => {
   const line = lineOptions.value.find(option => previewLine.value && isSameTarget(option, previewLine.value))
@@ -182,15 +193,18 @@ function getCellIndices(targets: readonly Target[] = []): number[] {
   return targets.flatMap(target => target.shape === 'cell' ? [target.index] : [])
 }
 
-function getCellLabel(monster: Readonly<Monster> | null): string {
-  if (!monster) return 'Empty'
-  if (isObstacle(monster)) return `Rock, breaks after ${monster.hp} more ${monster.hp === 1 ? 'hit' : 'hits'}`
+function getCellLabel(monster: Readonly<Monster> | null, index: number): string {
+  const rangeLabel = props.targeting?.range
+    ? outOfRangeCells.value.has(index) ? ', out of range' : targetableCells.value.has(index) ? ', available target' : ''
+    : ''
+  if (!monster) return `Empty${rangeLabel}`
+  if (isObstacle(monster)) return `Rock, breaks after ${monster.hp} more ${monster.hp === 1 ? 'hit' : 'hits'}${rangeLabel}`
 
   const name = getMonsterDefinition(monster.typeId, props.state.config).name
   const side = monster.faction === 'player' ? 'Ally' : 'Enemy'
   const frozen = isFrozen(monster) ? `, frozen for ${monster.frozenTurns} more ${monster.frozenTurns === 1 ? 'turn' : 'turns'}` : ''
 
-  return `${name}, ${side}, tier ${monster.tier}, HP ${monster.hp} of ${monster.maxHp}, attack ${monster.atk}${frozen}`
+  return `${name}, ${side}, tier ${monster.tier}, HP ${monster.hp} of ${monster.maxHp}, attack ${monster.atk}${frozen}${rangeLabel}`
 }
 
 function getGridArea(index: number): string {
@@ -202,6 +216,7 @@ function getGridArea(index: number): string {
 
 function isDimmed(index: number): boolean {
   return targetableCells.value.size > 0
+    && !outOfRangeCells.value.has(index)
     && !targetableCells.value.has(index)
     && !chosenCells.value.has(index)
 }
@@ -418,6 +433,24 @@ function onAnimationEnd(event: AnimationEvent, monster: Monster | null) {
 .board-cell--targetable:focus-visible::after {
   background: color-mix(in srgb, var(--game-target) 22%, transparent);
   animation: none;
+}
+
+.board-cell--in-range::after,
+.board-cell--in-range:hover::after,
+.board-cell--in-range:focus-visible::after {
+  border-color: var(--ui-color-success-500);
+  background: color-mix(in srgb, var(--ui-color-success-500) 25%, transparent);
+}
+
+.board-cell--out-of-range::after {
+  position: absolute;
+  z-index: 3;
+  border: 2px solid var(--ui-color-error-500);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--ui-color-error-500) 22%, transparent);
+  content: "";
+  inset: -2px;
+  pointer-events: none;
 }
 
 .board-cell--chosen::after {

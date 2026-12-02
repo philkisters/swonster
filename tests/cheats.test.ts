@@ -21,6 +21,7 @@ function createState(spellSlots: (SpellId | null)[], pieces: [number, Monster][]
     score: 0,
     gold: 5,
     xp: 0,
+    spellUpgrades: {},
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...createSpawnQueue(42),

@@ -2,6 +2,8 @@ import { onScopeDispose, readonly, ref } from 'vue'
 import { createInitialState } from '~~/game/initialState'
 import { executeTurn } from '~~/game/engine'
 import { getHealthChanges } from '~~/game/healthChanges'
+import { buyShopSpell, buyUpgrade, leaveShop, sellBankSpell } from '~~/game/shop'
+import type { UpgradeId } from '~~/game/spellUpgrades'
 import type { HealthChange } from '~~/game/healthChanges'
 import { castSpell } from '~~/game/spells'
 import { getTargetCells } from '~~/game/targeting'
@@ -40,6 +42,10 @@ interface PendingTurn {
 export type GameAction
   = | { type: 'move', direction: Direction }
     | { type: 'spell', slot: number, spellId: SpellId, targets: Target[] }
+    | { type: 'shop-upgrade', upgradeId: UpgradeId }
+    | { type: 'shop-buy', offer: number }
+    | { type: 'shop-sell', slot: number }
+    | { type: 'shop-leave' }
 
 const HEALTH_SPELLS: ReadonlySet<SpellId> = new Set(['fireball', 'fireballBarrage', 'heal'])
 
@@ -182,6 +188,18 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     state.value = result.state
   }
 
+  function shopAction(action: Extract<GameAction, { type: `shop-${string}` }>) {
+    if (isAnimating.value) return
+    const current = state.value
+    const result = action.type === 'shop-upgrade' ? buyUpgrade(current, action.upgradeId)
+      : action.type === 'shop-buy' ? buyShopSpell(current, action.offer)
+        : action.type === 'shop-sell' ? sellBankSpell(current, action.slot)
+          : leaveShop(current)
+    if (!result.valid) return
+    onAction?.(action, result.state, spawnHistory.value.slice(-7))
+    state.value = result.state
+  }
+
   /** Replaces the state outside the rules, for development cheats. Ignored while a turn is animating. */
   function patch(change: (state: GameState) => GameState) {
     if (isAnimating.value) return
@@ -266,6 +284,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     isAnimating: readonly(isAnimating),
     move,
     cast,
+    shopAction,
     patch,
     restart,
     restore,

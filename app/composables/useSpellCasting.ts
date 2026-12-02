@@ -1,15 +1,16 @@
 import type { DeepReadonly, Ref } from 'vue'
-import { getSpellCost, SPELLS } from '~~/game/spells'
-import type { SpellDefinition } from '~~/game/spells'
-import { getTargetOptions, hasTargets, isSameTarget } from '~~/game/targeting'
-import type { Target } from '~~/game/targeting'
-import type { GameState, SpellId } from '~~/game/types'
+import { getSpellDescription, getSpellTargets, SPELLS } from '../../game/spells'
+import type { SpellDefinition } from '../../game/spells'
+import { getTargetOptions, hasTargets, isSameTarget, isValidSelection } from '../../game/targeting'
+import type { Target, TargetStep } from '../../game/targeting'
+import type { GameState, SpellId } from '../../game/types'
 
 export interface SpellCard {
   spellId: SpellId
   spell: SpellDefinition
-  cost: number
-  status: 'ready' | 'too-expensive' | 'no-target'
+  description: string
+  targets: TargetStep[]
+  status: 'ready' | 'no-target'
 }
 
 export interface SpellTargeting {
@@ -19,11 +20,13 @@ export interface SpellTargeting {
   stepCount: number
   options: Target[]
   chosen: Target[]
+  canConfirm: boolean
+  range?: { origin: number, distance: number }
 }
 
 /**
- * Drives buying a spell: the player selects a card, picks one target per step,
- * and the spell is cast as soon as the last target is chosen.
+ * Drives casting a banked spell: the player selects a card, picks one target per step,
+ * and the spell is cast when the last target is chosen or optional picks are confirmed.
  */
 export function useSpellCasting(
   state: Readonly<Ref<DeepReadonly<GameState>>>,
@@ -38,27 +41,30 @@ export function useSpellCasting(
     if (!spellId) return null
 
     const spell = SPELLS[spellId]
-    const cost = getSpellCost(spellId, state.value.config?.spellCostModifier)
-    const status = state.value.gold < cost
-      ? 'too-expensive'
-      : hasTargets(state.value, spell.targets) ? 'ready' : 'no-target'
+    const targets = getSpellTargets(spellId, state.value.spellUpgrades)
+    const status = hasTargets(state.value, targets) ? 'ready' : 'no-target'
 
-    return { spellId, spell, cost, status }
+    return { spellId, spell, targets, description: getSpellDescription(spellId, state.value.spellUpgrades), status }
   }))
 
   const targeting = computed((): SpellTargeting | null => {
     const slot = activeSlot.value
-    const spell = slot === null ? undefined : cards.value[slot]?.spell
-    const step = spell?.targets[chosen.value.length]
-    if (slot === null || !spell || !step) return null
+    const card = slot === null ? undefined : cards.value[slot]
+    const step = card?.targets[chosen.value.length]
+    if (slot === null || !card || !step) return null
 
+    const origin = step.range && chosen.value[step.range.fromStep]
     return {
       slot,
       prompt: step.prompt,
       step: chosen.value.length + 1,
-      stepCount: spell.targets.length,
-      options: getTargetOptions(state.value, spell.targets, chosen.value),
-      chosen: chosen.value
+      stepCount: card.targets.length,
+      options: getTargetOptions(state.value, card.targets, chosen.value),
+      chosen: chosen.value,
+      canConfirm: isValidSelection(state.value, card.targets, chosen.value),
+      ...(step.range && origin?.shape === 'cell'
+        ? { range: { origin: origin.index, distance: step.range.distance } }
+        : {})
     }
   })
 
@@ -108,5 +114,13 @@ export function useSpellCasting(
     queuedSlot = null
   }
 
-  return { cards, targeting, select, pick, cancel }
+  function confirm() {
+    const current = targeting.value
+    if (locked.value || !current?.canConfirm) return
+
+    cancel()
+    cast(current.slot, current.chosen)
+  }
+
+  return { cards, targeting, select, pick, cancel, confirm }
 }

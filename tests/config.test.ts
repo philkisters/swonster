@@ -95,6 +95,22 @@ describe('monster sprites', () => {
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, spellCostModifier: Infinity })).toBe(false)
     })
 
+    it('migrates removed super spell IDs in published configs without duplicating base spells', () => {
+      const legacy = {
+        ...DEFAULT_GAME_CONFIG,
+        spellSlotCount: 13,
+        availableSpells: ['superMove', 'move', 'superSwap', 'swap', 'heal']
+      }
+      const rules = parseAvailableConfig('old-super', { name: 'Old', rules: legacy }).rules
+      expect(rules.availableSpells).toEqual(['move', 'swap', 'heal'])
+      expect(rules.spellSlotCount).toBe(13)
+      expect(isGameConfig(legacy)).toBe(false)
+      expect(isGameConfig(rules)).toBe(true)
+      expect(() => parseAvailableConfig('bad-super', {
+        name: 'Bad', rules: { ...legacy, availableSpells: ['superMove', 'superMove'] }
+      })).toThrow(/availableSpells/)
+    })
+
     it('validates spawn curves and preserves legacy configurations without a curve', () => {
       expect(DEFAULT_GAME_CONFIG).not.toHaveProperty('enemyTierProgression')
       expect(DEFAULT_GAME_CONFIG).not.toHaveProperty('enemyTierUnlockPlayerTier')

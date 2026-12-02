@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_GAME_CONFIG, getEnemyDefeatScore } from '../game/config'
 import { executeTurn } from '../game/engine'
-import { FREEZE_TURNS } from '../game/freezing'
 import { createSpawnQueue } from '../game/spawning'
 import { createSpellSlots } from '../game/spellSlots'
-import { castSpell, SPELLS } from '../game/spells'
+import { castSpell, getSpellDescription, SPELLS } from '../game/spells'
 import { persistedGameStateSchema } from '../game/stateValidation'
 import type { Target } from '../game/targeting'
 import type { Faction, GameState, Monster, SpellId } from '../game/types'
@@ -26,6 +26,7 @@ function createState(width: number, height: number, monsters: [number, Monster][
     score: 0,
     gold: 100,
     xp: 0,
+    spellUpgrades: {},
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...createSpawnQueue(42),
@@ -35,22 +36,54 @@ function createState(width: number, height: number, monsters: [number, Monster][
 }
 
 const cell = (index: number): Target => ({ shape: 'cell', index })
+const FREEZE_TURNS = 3
 const frozen = (id: string, faction: Faction, overrides: Partial<Monster> = {}) =>
   createMonster(id, faction, { frozenTurns: FREEZE_TURNS, ...overrides })
 
 describe('freeze spell', () => {
-  it('costs 5 gold and freezes any monster, friend or foe', () => {
+  it('freezes any monster, friend or foe without spending gold', () => {
     const state = createState(3, 1, [[0, createMonster('ally', 'player')], [2, createMonster('enemy', 'enemy')]], 'freeze')
 
     const enemy = castSpell(state, 0, [cell(2)])
     const ally = castSpell(state, 0, [cell(0)])
 
     expect(SPELLS.freeze.cost).toBe(5)
-    expect(enemy.state.gold).toBe(95)
-    expect(enemy.state.cells[2]).toMatchObject({ id: 'enemy', frozenTurns: FREEZE_TURNS })
-    expect(ally.state.cells[0]).toMatchObject({ id: 'ally', frozenTurns: FREEZE_TURNS })
+    expect(enemy.state.gold).toBe(100)
+    expect(enemy.state.cells[2]).toMatchObject({ id: 'enemy', frozenTurns: 1 })
+    expect(ally.state.cells[0]).toMatchObject({ id: 'ally', frozenTurns: 1 })
+    expect(enemy.state.cells[2]?.frozenDamagePercent).toBeUndefined()
     expect(state.cells[2]?.frozenTurns).toBeUndefined()
   })
+
+  it('uses independent duration and damage upgrades', () => {
+    const state = createState(3, 1, [[0, createMonster('ally', 'player')], [2, createMonster('enemy', 'enemy')]], 'freeze')
+    for (const [level, percent] of [[1, 0], [2, 2.5], [3, 5], [4, 7.5], [5, 10]] as const) {
+      state.spellUpgrades = { freeze: { duration: 4, damage: level } }
+      const result = castSpell(state, 0, [cell(2)])
+      expect(result.state.cells[2]?.frozenTurns).toBe(4)
+      expect(result.state.cells[2]?.frozenDamagePercent).toBe(percent || undefined)
+      expect(getSpellDescription('freeze', state.spellUpgrades)).toContain(`${percent}%`)
+    }
+    for (const duration of [1, 2, 3, 4]) {
+      state.spellUpgrades = { freeze: { duration } }
+      expect(castSpell(state, 0, [cell(0)]).state.cells[0]?.frozenTurns).toBe(duration)
+    }
+  })
+
+  it.each([[1, 0], [2, 3], [3, 5], [4, 8], [5, 10]] as const)(
+    'deals the rounded damage for upgrade level %i',
+    (level, damage) => {
+      const state = createState(6, 2, [
+        [0, createMonster('ice', 'enemy', { hp: 100, maxHp: 100 })],
+        [6, createMonster('ally', 'player')]
+      ], 'freeze')
+      state.spellUpgrades = { freeze: { damage: level } }
+      const active = castSpell(state, 0, [cell(0)]).state
+      const result = executeTurn(active, 'right')
+      expect(result.stateBeforeSpawn?.cells[0]?.hp).toBe(100 - damage)
+      expect(result.stateBeforeSpawn?.cells[0]?.frozenTurns).toBeUndefined()
+    }
+  )
 
   it('cannot target a monster that is already frozen', () => {
     const state = createState(3, 1, [[0, frozen('ally', 'player')]], 'freeze')
@@ -131,5 +164,79 @@ describe('frozen monsters', () => {
     const state = createState(2, 1, [[0, frozen('ice', 'player')]])
 
     expect(persistedGameStateSchema.parse(state).cells[0]?.frozenTurns).toBe(FREEZE_TURNS)
+  })
+
+  it('ticks after valid turns including the last, snapshots damage, and survives save and resume', () => {
+    const state = createState(6, 2, [
+      [0, createMonster('ice', 'enemy', { hp: 100, maxHp: 100 })],
+      [6, createMonster('ally', 'player')]
+    ], 'freeze')
+    state.spellUpgrades = { freeze: { duration: 4, damage: 5 } }
+    let active = castSpell(state, 0, [cell(0)]).state
+    active.spellUpgrades = { freeze: { duration: 1, damage: 1 } }
+    expect(executeTurn(active, 'left').valid).toBe(false)
+    expect(active.cells[0]).toMatchObject({ hp: 100, frozenTurns: 4, frozenDamagePercent: 10 })
+
+    for (let turn = 0; turn < 4; turn++) {
+      const result = executeTurn(active, turn % 2 === 0 ? 'right' : 'left')
+      expect(result.valid).toBe(true)
+      active = result.stateBeforeSpawn!
+      expect(active.cells[0]?.hp).toBe(90 - turn * 10)
+      expect(active.cells[0]?.frozenTurns).toBe(turn < 3 ? 3 - turn : undefined)
+      if (turn === 1) active = { ...active, ...persistedGameStateSchema.parse(active) }
+    }
+    expect(active.cells[0]?.frozenDamagePercent).toBeUndefined()
+  })
+
+  it('rounds damage up for allies and enemies, rewards enemy deaths once and emits death events', () => {
+    const state = createState(3, 2, [
+      [0, frozen('ally-ice', 'player', { hp: 1, maxHp: 11, frozenDamagePercent: 2.5 })],
+      [1, frozen('enemy-ice', 'enemy', { hp: 1, maxHp: 11, tier: 2, frozenDamagePercent: 2.5 })],
+      [3, createMonster('mover', 'player')]
+    ])
+    const result = executeTurn(state, 'right')
+    expect(result.stateBeforeSpawn?.cells[0]).toBeNull()
+    expect(result.stateBeforeSpawn?.cells[1]).toBeNull()
+    expect(result.events).toContainEqual({ type: 'death', monsterId: 'ally-ice', at: 0 })
+    expect(result.events).toContainEqual({ type: 'death', monsterId: 'enemy-ice', at: 1 })
+    expect(result.events.filter(event => event.type === 'death')).toHaveLength(2)
+    expect(result.state.gold).toBe(state.gold + DEFAULT_GAME_CONFIG.enemyDefeatReward.gold)
+    expect(result.state.xp).toBe(state.xp + DEFAULT_GAME_CONFIG.enemyDefeatReward.xp)
+    expect(result.state.score).toBe(getEnemyDefeatScore(2))
+  })
+
+  it('does not damage or reward a frozen enemy again if combat already defeated it', () => {
+    const state = createState(3, 1, [
+      [0, frozen('ice', 'enemy', { hp: 1, frozenDamagePercent: 10 })],
+      [1, createMonster('ally', 'player', { movable: false })]
+    ])
+    const result = executeTurn(state, 'left')
+    expect(result.events.filter(event => event.type === 'death')).toEqual([{ type: 'death', monsterId: 'ice', at: 0 }])
+    expect(result.state.score).toBe(getEnemyDefeatScore(1))
+    expect(result.state.gold).toBe(state.gold + DEFAULT_GAME_CONFIG.enemyDefeatReward.gold)
+  })
+
+  it('ends the game when freeze damage defeats the last ally and an enemy spawns', () => {
+    const state = createState(2, 2, [
+      [0, frozen('ice', 'player', { hp: 1, frozenDamagePercent: 2.5 })],
+      [2, createMonster('enemy', 'enemy')]
+    ])
+    state.spawnQueue[0] = { kind: 'enemy', typeId: 'skeletDragon', tier: 1 }
+    const result = executeTurn(state, 'right')
+    expect(result.state.gameOverReason).toBe('no-friendly-monsters')
+    expect(result.events).toContainEqual({ type: 'death', monsterId: 'ice', at: 0 })
+  })
+
+  it('validates freeze upgrade and active damage values, and accepts legacy freezes', () => {
+    const state = createState(2, 1, [[0, frozen('ice', 'player')]])
+    expect(persistedGameStateSchema.parse(state).cells[0]?.frozenDamagePercent).toBeUndefined()
+    for (const freeze of [{ duration: 0 }, { duration: 5 }, { duration: 1.5 }, { damage: 0 }, { damage: 6 }, { damage: 2.5 }]) {
+      expect(persistedGameStateSchema.safeParse({ ...state, spellUpgrades: { freeze } }).success).toBe(false)
+      expect(() => getSpellDescription('freeze', { freeze })).toThrow()
+    }
+    for (const percent of [0, 1, 11]) {
+      const cells = [{ ...state.cells[0]!, frozenDamagePercent: percent }, null]
+      expect(persistedGameStateSchema.safeParse({ ...state, cells }).success).toBe(false)
+    }
   })
 })

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_GAME_CONFIG, ENEMY_TIER_PROGRESSION, ENEMY_TIER_UNLOCK_PLAYER_TIER, getMonsterStats, SPELL_REFILL_INTERVAL, SPELL_SLOT_COUNT } from '../game/config'
-import { executeTurn } from '../game/engine'
-import { createInitialState } from '../game/initialState'
+import { DEFAULT_GAME_CONFIG, ENEMY_TIER_PROGRESSION, ENEMY_TIER_UNLOCK_PLAYER_TIER, getMonsterStats } from '../game/config'
 import { createSpawnQueue } from '../game/spawning'
-import { createSpellSlots, refillSpellSlot } from '../game/spellSlots'
-import { castSpell, FIREBALL_BARRAGE_DAMAGE, FIREBALL_DAMAGE, getSpellCost, SPELLS } from '../game/spells'
+import { createSpellSlots } from '../game/spellSlots'
+import { castSpell, getSpellDescription, getSpellTargets, SPELLS } from '../game/spells'
+import { persistedGameStateSchema } from '../game/stateValidation'
+import { getTargetOptions, hasTargets } from '../game/targeting'
 import type { Target } from '../game/targeting'
 import type { Faction, GameState, Monster, SpellId } from '../game/types'
 
@@ -31,6 +31,7 @@ function createState(spellId: SpellId, monsters: [number, Monster][], gold = STA
     score: 0,
     gold,
     xp: 0,
+    spellUpgrades: {},
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...createSpawnQueue(42),
@@ -41,42 +42,30 @@ function createState(spellId: SpellId, monsters: [number, Monster][], gold = STA
 
 const cell = (index: number): Target => ({ shape: 'cell', index })
 
-describe('buying spells', () => {
-  it('pays the cost, empties the slot and does not use up a turn', () => {
+describe('casting banked spells', () => {
+  it('casts for free, empties the slot and does not use up a turn', () => {
     const state = createState('heal', [[0, createMonster('ally', 'player', { hp: 1 })]])
 
     const result = castSpell(state, 0, [cell(0)])
 
     expect(result.valid).toBe(true)
-    expect(result.state.gold).toBe(STARTING_GOLD - SPELLS.heal.cost)
+    expect(result.state.gold).toBe(STARTING_GOLD)
     expect(result.state.spellSlots).toEqual([null, null, null, null])
     expect(result.state.turn).toBe(4)
     expect(result.state.spawnQueue).toBe(state.spawnQueue)
     expect(state.cells[0]?.hp).toBe(1)
   })
 
-  it('rejects a cast without enough gold, without a spell or with invalid targets', () => {
+  it('casts without gold and rejects empty slots or invalid targets', () => {
     const monsters: [number, Monster][] = [[0, createMonster('ally', 'player')], [1, createMonster('enemy', 'enemy')]]
     const broke = createState('fireball', monsters, SPELLS.fireball.cost - 1)
     const state = createState('fireball', monsters)
 
-    expect(castSpell(broke, 0, [cell(1)])).toEqual({ state: broke, valid: false })
+    expect(castSpell(broke, 0, [cell(1)]).valid).toBe(true)
     expect(castSpell(state, 1, [cell(1)]).valid).toBe(false)
     expect(castSpell(state, 0, [cell(2)]).valid).toBe(false)
     expect(castSpell(state, 0, []).valid).toBe(false)
     expect(castSpell({ ...state, gameOver: true }, 0, [cell(1)]).valid).toBe(false)
-  })
-
-  it('uses the rounded configured cost for affordability and payment', () => {
-    const state = createState('heal', [[0, createMonster('ally', 'player', { hp: 1 })]], 7)
-    state.config = { ...DEFAULT_GAME_CONFIG, spellCostModifier: 0.5 }
-    expect(getSpellCost('heal', 0.5)).toBe(8)
-    expect(castSpell(state, 0, [cell(0)]).valid).toBe(false)
-    expect(castSpell({ ...state, gold: 8 }, 0, [cell(0)]).state.gold).toBe(0)
-    const free = { ...state, gold: 0, config: { ...state.config, spellCostModifier: 0 } }
-    expect(castSpell(free, 0, [cell(0)]).valid).toBe(true)
-    const expensive = { ...state, gold: 30, config: { ...state.config, spellCostModifier: 2 } }
-    expect(castSpell(expensive, 0, [cell(0)]).state.gold).toBe(0)
   })
 
   it('rejects a spell excluded from the run configuration', () => {
@@ -92,37 +81,37 @@ describe('spell effects', () => {
     state.config = { ...DEFAULT_GAME_CONFIG, enemyDefeatReward: { score: 25, gold: 7, xp: 9 } }
 
     const result = castSpell(state, 0, [cell(1)]).state
-    expect(result).toMatchObject({ score: 25, gold: STARTING_GOLD - SPELLS.fireball.cost + 7, xp: 9 })
+    expect(result).toMatchObject({ score: 25, gold: STARTING_GOLD + 7, xp: 9 })
   })
 
   it('fireball damages one enemy and rewards a kill', () => {
     const tough = createMonster('tough', 'enemy', { tier: 2, hp: 12, maxHp: 12 })
-    const weak = createMonster('weak', 'enemy', { hp: FIREBALL_DAMAGE })
+    const weak = createMonster('weak', 'enemy', { hp: 1 })
     const state = createState('fireball', [[0, tough], [1, weak]])
 
     const wounded = castSpell(state, 0, [cell(0)]).state
     const killed = castSpell(state, 0, [cell(1)]).state
 
-    expect(wounded.cells[0]?.hp).toBe(12 - FIREBALL_DAMAGE)
+    expect(wounded.cells[0]?.hp).toBe(9)
     expect(wounded.score).toBe(0)
     expect(killed.cells[1]).toBeNull()
-    expect(killed.gold).toBe(STARTING_GOLD - SPELLS.fireball.cost + 1)
+    expect(killed.gold).toBe(STARTING_GOLD + 1)
     expect(killed.score).toBeGreaterThan(0)
     expect(killed.xp).toBeGreaterThan(0)
   })
 
   it('fireball damages and defeats own monsters without a reward', () => {
     const tough = createMonster('tough', 'player')
-    const weak = createMonster('weak', 'player', { hp: FIREBALL_DAMAGE })
+    const weak = createMonster('weak', 'player', { hp: 2 })
     const state = createState('fireball', [[0, tough], [1, weak]])
 
     const wounded = castSpell(state, 0, [cell(0)]).state
     const killed = castSpell(state, 0, [cell(1)]).state
 
-    expect(wounded.cells[0]?.hp).toBe(tough.hp - FIREBALL_DAMAGE)
+    expect(wounded.cells[0]?.hp).toBe(8)
     expect(killed.cells[1]).toBeNull()
     expect(killed.cells[0]).toBe(tough)
-    expect(killed.gold).toBe(STARTING_GOLD - SPELLS.fireball.cost)
+    expect(killed.gold).toBe(STARTING_GOLD)
     expect(killed.score).toBe(0)
     expect(killed.xp).toBe(0)
   })
@@ -139,8 +128,8 @@ describe('spell effects', () => {
 
     const result = castSpell(state, 0, [{ shape: 'row', index: 1 }]).state
 
-    expect(result.cells[3]?.hp).toBe(6 - FIREBALL_BARRAGE_DAMAGE)
-    expect(result.cells[4]?.hp).toBe(ally.hp - FIREBALL_BARRAGE_DAMAGE)
+    expect(result.cells[3]?.hp).toBe(4)
+    expect(result.cells[4]?.hp).toBe(8)
     expect(result.cells[5]).toBeNull()
     expect(result.cells[8]).toBe(bystander)
     expect(castSpell(state, 0, [{ shape: 'row', index: 0 }]).valid).toBe(false)
@@ -148,52 +137,188 @@ describe('spell effects', () => {
 
   it('fireball barrage rewards only the enemies it defeats', () => {
     const state = createState('fireballBarrage', [
-      [3, createMonster('ally', 'player', { hp: FIREBALL_BARRAGE_DAMAGE })],
-      [4, createMonster('enemy', 'enemy', { hp: FIREBALL_BARRAGE_DAMAGE })],
+      [3, createMonster('ally', 'player', { hp: 2 })],
+      [4, createMonster('enemy', 'enemy', { hp: 2 })],
       [5, createMonster('ally-2', 'player', { hp: 1 })]
     ])
-    const enemyOnly = createState('fireballBarrage', [[4, createMonster('enemy', 'enemy', { hp: FIREBALL_BARRAGE_DAMAGE })]])
+    const enemyOnly = createState('fireballBarrage', [[4, createMonster('enemy', 'enemy', { hp: 2 })]])
 
     const result = castSpell(state, 0, [{ shape: 'row', index: 1 }]).state
     const expected = castSpell(enemyOnly, 0, [{ shape: 'row', index: 1 }]).state
 
     expect(result.cells.every(monster => monster === null)).toBe(true)
-    expect(result.gold).toBe(STARTING_GOLD - SPELLS.fireballBarrage.cost + 1)
+    expect(result.gold).toBe(STARTING_GOLD + 1)
     expect(result.score).toBe(expected.score)
     expect(result.xp).toBe(expected.xp)
   })
 
-  it('move relocates only own monsters, super move any monster', () => {
-    const monsters: [number, Monster][] = [[0, createMonster('ally', 'player')], [1, createMonster('enemy', 'enemy')]]
-    const moveState = createState('move', monsters)
-    const superState = createState('superMove', monsters)
+  it.each([
+    ['fireball', 10, 9],
+    ['fireballBarrage', 5, 12]
+  ] as const)('%s scales independently by %i percentage points up to level %i', (spellId, increment, maxLevel) => {
+    const other = spellId === 'fireball' ? 'fireballBarrage' : 'fireball'
+    const state = createState(spellId, [[4, createMonster('enemy', 'enemy', { hp: 100, maxHp: 100 })]])
+    const target: Target = spellId === 'fireball' ? cell(4) : { shape: 'row', index: 1 }
 
-    const moved = castSpell(moveState, 0, [cell(0), cell(8)]).state
-
-    expect(moved.cells[0]).toBeNull()
-    expect(moved.cells[8]?.id).toBe('ally')
-    expect(castSpell(moveState, 0, [cell(1), cell(8)]).valid).toBe(false)
-    expect(castSpell(moveState, 0, [cell(0), cell(1)]).valid).toBe(false)
-    expect(castSpell(superState, 0, [cell(1), cell(8)]).state.cells[8]?.id).toBe('enemy')
+    for (let level = 1; level <= maxLevel; level++) {
+      const upgraded = { ...state, spellUpgrades: { [spellId]: { damage: level }, [other]: { damage: 1 } } }
+      const result = castSpell(upgraded, 0, [target]).state
+      const percent = 20 + (level - 1) * increment
+      expect(result.cells[4]?.hp ?? 0).toBe(100 - percent)
+      expect(getSpellDescription(spellId, upgraded.spellUpgrades)).toContain(`${percent}%`)
+      expect(getSpellDescription(other, upgraded.spellUpgrades)).toContain('20%')
+    }
   })
 
-  it('swap exchanges two own monsters, super swap any two monsters', () => {
+  it('uses maximum HP for wounded targets and rounds up fractional damage', () => {
+    const state = createState('fireball', [[0, createMonster('enemy', 'enemy', { hp: 5, maxHp: 11 })]])
+    expect(castSpell(state, 0, [cell(0)]).state.cells[0]?.hp).toBe(2)
+  })
+
+  it('persists upgrade levels, migrates old states and rejects invalid levels', () => {
+    const state = createState('fireball', [])
+    const upgraded = { ...state, spellUpgrades: { fireball: { damage: 4 }, fireballBarrage: { damage: 12 } } }
+    expect(persistedGameStateSchema.parse(upgraded).spellUpgrades).toEqual(upgraded.spellUpgrades)
+    const { spellUpgrades: _upgrades, ...legacy } = state
+    expect(persistedGameStateSchema.parse(legacy).spellUpgrades).toEqual({})
+    for (const level of [0, 10, 1.5]) {
+      const invalid = { ...state, spellUpgrades: { fireball: { damage: level } } }
+      expect(persistedGameStateSchema.safeParse(invalid).success).toBe(false)
+    }
+    expect(persistedGameStateSchema.safeParse({
+      ...state,
+      spellUpgrades: { fireballBarrage: { damage: 13 } }
+    }).success).toBe(false)
+    expect(() => getSpellDescription('fireballBarrage', { fireballBarrage: { damage: 13 } }))
+      .toThrow('Invalid fireballBarrage damage upgrade level')
+  })
+
+  it('validates and persists the independent movement upgrades', () => {
+    const state = createState('move', [])
+    const upgraded = { ...state, spellUpgrades: { move: { enemyTargeting: true, range: 4 }, swap: { range: 2 } } }
+    expect(persistedGameStateSchema.parse(upgraded).spellUpgrades).toEqual(upgraded.spellUpgrades)
+    expect(persistedGameStateSchema.parse({
+      ...state, spellUpgrades: { move: { enemyTargeting: true } }
+    }).spellUpgrades).toEqual({ move: { enemyTargeting: true } })
+    expect(persistedGameStateSchema.safeParse({
+      ...state, spellUpgrades: { move: { enemyTargeting: 'yes' } }
+    }).success).toBe(false)
+    for (const spellId of ['move', 'swap'] as const) {
+      for (const range of [0, 5, 1.5]) {
+        expect(persistedGameStateSchema.safeParse({
+          ...state, spellUpgrades: { [spellId]: { range } }
+        }).success).toBe(false)
+        expect(() => getSpellTargets(spellId, { [spellId]: { range } })).toThrow(`Invalid ${spellId} range`)
+      }
+    }
+  })
+
+  it.each(['move', 'swap'] as const)('%s uses its own range from 1 to 4, including diagonals', (spellId) => {
+    const other = spellId === 'move' ? 'swap' : 'move'
+    for (let range = 1; range <= 4; range++) {
+      const state = createState(spellId, [])
+      state.width = 8
+      state.height = 8
+      state.cells = Array(64).fill(null)
+      state.cells[0] = createMonster('first', 'player')
+      const inRange = range * 9
+      const outsideRange = (range + 1) * 9
+      if (spellId === 'swap') {
+        state.cells[inRange] = createMonster('near', 'player')
+        state.cells[outsideRange] = createMonster('far', 'player')
+      }
+      state.spellUpgrades = { [spellId]: { range }, [other]: { range: 1 } }
+
+      const steps = getSpellTargets(spellId, state.spellUpgrades)
+      const options = getTargetOptions(state, steps, [cell(0)])
+      expect(options).toContainEqual(cell(inRange))
+      expect(options).not.toContainEqual(cell(outsideRange))
+      expect(castSpell(state, 0, [cell(0), cell(inRange)]).valid).toBe(true)
+      expect(castSpell(state, 0, [cell(0), cell(outsideRange)])).toEqual({ state, valid: false })
+      expect(getSpellDescription(spellId, state.spellUpgrades)).toContain(`range ${range}`)
+      expect(getSpellDescription(other, state.spellUpgrades)).toContain('range 1')
+    }
+  })
+
+  it.each(['move', 'swap'] as const)('%s combines range and enemy-targeting upgrades', (spellId) => {
+    const state = createState(spellId, [
+      [0, createMonster('ally', 'player')],
+      [8, createMonster('enemy', 'enemy')]
+    ])
+    state.spellUpgrades = { [spellId]: { range: 2, enemyTargeting: true } }
+    const targets = spellId === 'move' ? [cell(8), cell(0)] : [cell(0), cell(8)]
+    if (spellId === 'move') state.cells[0] = null
+    const result = castSpell(state, 0, targets)
+    expect(result.valid).toBe(true)
+    expect(result.state.cells[0]?.id).toBe('enemy')
+  })
+
+  it('move requires its own upgrade to target enemies', () => {
+    const monsters: [number, Monster][] = [[0, createMonster('ally', 'player')], [1, createMonster('enemy', 'enemy')]]
+    const moveState = createState('move', monsters)
+    const upgraded = { ...moveState, spellUpgrades: { move: { enemyTargeting: true } } }
+    const swapOnly = { ...moveState, spellUpgrades: { swap: { enemyTargeting: true } } }
+
+    const moved = castSpell(moveState, 0, [cell(0), cell(4)]).state
+
+    expect(moved.cells[0]).toBeNull()
+    expect(moved.cells[4]?.id).toBe('ally')
+    expect(castSpell(moveState, 0, [cell(1), cell(4)]).valid).toBe(false)
+    expect(castSpell(swapOnly, 0, [cell(1), cell(4)]).valid).toBe(false)
+    expect(castSpell(moveState, 0, [cell(0), cell(1)]).valid).toBe(false)
+    expect(castSpell(upgraded, 0, [cell(1), cell(4)]).state.cells[4]?.id).toBe('enemy')
+    expect(getTargetOptions(moveState, getSpellTargets('move', moveState.spellUpgrades))).not.toContainEqual(cell(1))
+    expect(getTargetOptions(upgraded, getSpellTargets('move', upgraded.spellUpgrades))).toContainEqual(cell(1))
+    expect(getSpellDescription('move', upgraded.spellUpgrades)).toContain('friend or foe')
+    expect(castSpell(upgraded, 0, [cell(1), cell(8)]).valid).toBe(false)
+  })
+
+  it('swap requires its own upgrade to select enemies at either step', () => {
     const monsters: [number, Monster][] = [
       [0, createMonster('ally', 'player')],
       [1, createMonster('ally-2', 'player')],
-      [2, createMonster('enemy', 'enemy')]
+      [2, createMonster('enemy', 'enemy')],
+      [5, createMonster('enemy-2', 'enemy')]
     ]
     const swapState = createState('swap', monsters)
-    const superState = createState('superSwap', monsters)
+    const upgraded = { ...swapState, spellUpgrades: { swap: { enemyTargeting: true } } }
+    const moveOnly = { ...swapState, spellUpgrades: { move: { enemyTargeting: true } } }
 
     const swapped = castSpell(swapState, 0, [cell(0), cell(1)]).state
-    const superSwapped = castSpell(superState, 0, [cell(0), cell(2)]).state
+    const enemySwapped = castSpell(upgraded, 0, [cell(1), cell(2)]).state
 
     expect(swapped.cells.slice(0, 2).map(monster => monster?.id)).toEqual(['ally-2', 'ally'])
-    expect(castSpell(swapState, 0, [cell(0), cell(2)]).valid).toBe(false)
+    expect(castSpell(swapState, 0, [cell(1), cell(2)]).valid).toBe(false)
+    expect(castSpell(moveOnly, 0, [cell(1), cell(2)]).valid).toBe(false)
     expect(castSpell(swapState, 0, [cell(0), cell(0)]).valid).toBe(false)
-    expect(superSwapped.cells[0]?.id).toBe('enemy')
-    expect(superSwapped.cells[2]?.id).toBe('ally')
+    expect(enemySwapped.cells[1]?.id).toBe('enemy')
+    expect(enemySwapped.cells[2]?.id).toBe('ally-2')
+    expect(castSpell(upgraded, 0, [cell(2), cell(1)]).valid).toBe(true)
+    expect(castSpell(upgraded, 0, [cell(2), cell(5)]).valid).toBe(true)
+    expect(castSpell(upgraded, 0, [cell(0), cell(2)]).valid).toBe(false)
+    expect(getTargetOptions(upgraded, getSpellTargets('swap', upgraded.spellUpgrades), [cell(1)])).toContainEqual(cell(2))
+    expect(getSpellDescription('swap', upgraded.spellUpgrades)).toContain('friend or foe')
+    const enemiesOnly = createState('swap', [[1, monsters[2]![1]], [2, monsters[3]![1]]])
+    expect(hasTargets(enemiesOnly, getSpellTargets('swap', {}))).toBe(false)
+    expect(hasTargets(enemiesOnly, getSpellTargets('swap', upgraded.spellUpgrades))).toBe(true)
+  })
+
+  it('move rejects distant moves without spending gold or the spell', () => {
+    const state = createState('move', [[0, createMonster('ally', 'player')]])
+
+    expect(castSpell(state, 0, [cell(0), cell(8)])).toEqual({ state, valid: false })
+    expect(castSpell(state, 0, [cell(0), cell(4)]).valid).toBe(true)
+  })
+
+  it.each(['swap', 'fusion'] as const)('%s accepts diagonal neighbors and rejects distant monsters', (spellId) => {
+    const state = createState(spellId, [
+      [0, createMonster('first', 'player')],
+      [4, createMonster('neighbor', 'player')],
+      [8, createMonster('distant', 'player')]
+    ])
+
+    expect(castSpell(state, 0, [cell(0), cell(8)])).toEqual({ state, valid: false })
+    expect(castSpell(state, 0, [cell(0), cell(4)]).valid).toBe(true)
   })
 
   it('type change switches to the other player type and keeps the health ratio', () => {
@@ -232,14 +357,99 @@ describe('spell effects', () => {
     })
   })
 
-  it('heal restores a wounded own monster only', () => {
+  it('heal restores 25% of maximum HP to a wounded own monster only', () => {
     const state = createState('heal', [
       [0, createMonster('wounded', 'player', { hp: 2 })],
       [1, createMonster('healthy', 'player')]
     ])
 
-    expect(castSpell(state, 0, [cell(0)]).state.cells[0]?.hp).toBe(10)
+    expect(castSpell(state, 0, [cell(0)]).state.cells[0]?.hp).toBe(5)
     expect(castSpell(state, 0, [cell(1)]).valid).toBe(false)
+  })
+
+  it.each([[1, 25], [2, 50], [3, 75], [4, 100]] as const)(
+    'heal level %i restores %i%% of maximum HP, capped at full health',
+    (level, percent) => {
+      const state = createState('heal', [
+        [0, createMonster('wounded', 'player', { hp: 1, maxHp: 100 })],
+        [1, createMonster('nearly-full', 'player', { hp: 98, maxHp: 100 })]
+      ])
+      state.spellUpgrades = { heal: { healing: level } }
+      expect(castSpell(state, 0, [cell(0)]).state.cells[0]?.hp).toBe(Math.min(100, 1 + percent))
+      expect(castSpell(state, 0, [cell(1)]).state.cells[1]?.hp).toBe(100)
+      expect(getSpellDescription('heal', state.spellUpgrades)).toContain(`${percent}%`)
+    }
+  )
+
+  it('rounds healing up and applies independent upgrades to one, two or three distinct wounded allies', () => {
+    const state = createState('heal', [
+      [0, createMonster('one', 'player', { hp: 1, maxHp: 11 })],
+      [1, createMonster('two', 'player', { hp: 2, maxHp: 10 })],
+      [2, createMonster('three', 'player', { hp: 9, maxHp: 10 })],
+      [3, createMonster('healthy', 'player')],
+      [4, createMonster('enemy', 'enemy', { hp: 1 })]
+    ])
+    state.spellUpgrades = { heal: { targets: 3, range: 2 } }
+    const steps = getSpellTargets('heal', state.spellUpgrades)
+    expect(getSpellDescription('heal', state.spellUpgrades)).toContain('25%')
+    expect(getSpellDescription('heal', state.spellUpgrades)).toContain('up to 3')
+    expect(getTargetOptions(state, steps, [cell(0)])).toEqual([cell(1), cell(2)])
+    for (const targets of [[cell(0)], [cell(0), cell(1)], [cell(0), cell(1), cell(2)]]) {
+      const result = castSpell(state, 0, targets)
+      expect(result.valid).toBe(true)
+      expect(result.state.cells[0]?.hp).toBe(4)
+      expect(result.state.cells[1]?.hp).toBe(targets.length >= 2 ? 5 : 2)
+      expect(result.state.cells[2]?.hp).toBe(targets.length >= 3 ? 10 : 9)
+      expect(result.state.gold).toBe(STARTING_GOLD)
+    }
+    for (const targets of [[], [cell(0), cell(0)], [cell(0), cell(3)], [cell(0), cell(4)], [cell(0), cell(1), cell(2), cell(3)]]) {
+      expect(castSpell(state, 0, targets)).toEqual({ state, valid: false })
+    }
+    const singleTarget = { ...state, spellUpgrades: { heal: { healing: 4 } } }
+    expect(castSpell(singleTarget, 0, [cell(0), cell(1)]).valid).toBe(false)
+    expect(castSpell(singleTarget, 0, [cell(0)]).state.cells[0]?.hp).toBe(11)
+    const twoTargets = { ...state, spellUpgrades: { heal: { healing: 2, targets: 2 } } }
+    expect(castSpell(twoTargets, 0, [cell(0), cell(1)]).state.cells[0]?.hp).toBe(7)
+    expect(castSpell(twoTargets, 0, [cell(0), cell(1), cell(2)]).valid).toBe(false)
+    const oneWounded = createState('heal', [[0, createMonster('one', 'player', { hp: 1 })]])
+    oneWounded.spellUpgrades = { heal: { targets: 3 } }
+    expect(hasTargets(oneWounded, getSpellTargets('heal', oneWounded.spellUpgrades))).toBe(true)
+    expect(castSpell(oneWounded, 0, [cell(0)]).valid).toBe(true)
+  })
+
+  it('limits additional heal targets to the first target’s upgraded range, including diagonals', () => {
+    const state = createState('heal', [])
+    state.width = 6
+    state.height = 6
+    state.cells = Array(36).fill(null)
+    for (const index of [0, 1, 2, 3, 4, 5, 7]) {
+      state.cells[index] = createMonster(`ally-${index}`, 'player', { hp: 1 })
+    }
+
+    for (const range of [1, 2, 3, 4]) {
+      state.spellUpgrades = { heal: { targets: 3, ...(range > 1 ? { range } : {}) } }
+      const steps = getSpellTargets('heal', state.spellUpgrades)
+      expect(getSpellDescription('heal', state.spellUpgrades)).toContain(`range ${range}`)
+      expect(getTargetOptions(state, steps)).toContainEqual(cell(5))
+      expect(getTargetOptions(state, steps, [cell(0)])).toContainEqual(cell(7))
+      expect(castSpell(state, 0, [cell(0), cell(range)]).valid).toBe(true)
+      expect(castSpell(state, 0, [cell(0), cell(range + 1)]).valid).toBe(false)
+    }
+
+    state.spellUpgrades = { heal: { targets: 3 } }
+    expect(castSpell(state, 0, [cell(0), cell(1), cell(2)]).valid).toBe(false)
+    expect(castSpell(state, 0, [cell(5)]).valid).toBe(true)
+    expect(castSpell(state, 0, [cell(5), cell(4)]).valid).toBe(true)
+  })
+
+  it('validates and persists independent heal upgrades', () => {
+    const state = createState('heal', [])
+    const upgraded = { ...state, spellUpgrades: { heal: { healing: 4, targets: 3, range: 4 } } }
+    expect(persistedGameStateSchema.parse(upgraded).spellUpgrades).toEqual(upgraded.spellUpgrades)
+    for (const heal of [{ healing: 0 }, { healing: 5 }, { targets: 0 }, { targets: 4 }, { targets: 1.5 }, { range: 0 }, { range: 5 }, { range: 1.5 }]) {
+      expect(persistedGameStateSchema.safeParse({ ...state, spellUpgrades: { heal } }).success).toBe(false)
+      expect(() => getSpellDescription('heal', { heal })).toThrow()
+    }
   })
 
   it('evolve raises the level at full health and unlocks enemy tiers at level 3', () => {
@@ -259,70 +469,5 @@ describe('spell effects', () => {
   it('does not track a legacy unlock for curve-based rules', () => {
     const state = createState('evolve', [[0, createMonster('ally', 'player', { tier: 2, hp: 1, maxHp: 20, atk: 4 })]])
     expect(castSpell(state, 0, [cell(0)]).state.enemyTierUnlockTurn).toBeNull()
-  })
-})
-
-describe('spell slots', () => {
-  it('deals only configured spells at setup and on later turns', () => {
-    const config = {
-      ...DEFAULT_GAME_CONFIG,
-      spellRefillInterval: 1,
-      availableSpells: ['heal', 'fireball'] satisfies SpellId[]
-    }
-    const state = createInitialState(42, config)
-    expect(config.availableSpells).toContain(state.spellSlots[0])
-    const result = executeTurn(state, 'left')
-    expect(result.valid).toBe(true)
-    expect(result.state.spellSlots.filter(Boolean)).toHaveLength(2)
-    expect(result.state.spellSlots.filter(Boolean).every(id => id !== null && config.availableSpells.includes(id))).toBe(true)
-    expect(refillSpellSlot(result.state, config)).toEqual({
-      spellSlots: result.state.spellSlots,
-      spellRngSeed: result.state.spellRngSeed
-    })
-  })
-
-  it('leaves slots empty and does not advance the spell RNG when spells are disabled', () => {
-    const config = { ...DEFAULT_GAME_CONFIG, availableSpells: [] }
-    const state = createInitialState(42, config)
-    expect(state.spellSlots.every(slot => slot === null)).toBe(true)
-    expect(state.spellRngSeed).toBe(createSpellSlots(42, config).spellRngSeed)
-    expect(refillSpellSlot(state, config)).toEqual(createSpellSlots(42, config))
-  })
-
-  it('starts with one spell and deals one more every few valid turns', () => {
-    const state = createInitialState(42)
-    const offTurn = executeTurn(state, 'left')
-    const refillTurn = executeTurn({ ...state, turn: SPELL_REFILL_INTERVAL - 1 }, 'left')
-
-    expect(state.spellSlots).toHaveLength(SPELL_SLOT_COUNT)
-    expect(state.spellSlots.filter(Boolean)).toHaveLength(1)
-    expect(offTurn.valid).toBe(true)
-    expect(offTurn.state.spellSlots).toEqual(state.spellSlots)
-    expect(offTurn.state.spellRngSeed).toBe(state.spellRngSeed)
-    expect(refillTurn.state.spellSlots.filter(Boolean)).toHaveLength(2)
-    expect(refillTurn.state.spellSlots[0]).toBe(state.spellSlots[0])
-  })
-
-  it('deals distinct spells deterministically and stops once every slot is taken', () => {
-    let slots = createSpellSlots(7)
-    for (let turn = 0; turn < SPELL_SLOT_COUNT; turn++) {
-      slots = refillSpellSlot(slots)
-    }
-
-    expect(new Set(slots.spellSlots).size).toBe(SPELL_SLOT_COUNT)
-    expect(slots.spellSlots.every(spellId => spellId !== null && spellId in SPELLS)).toBe(true)
-    expect(refillSpellSlot(slots)).toEqual(slots)
-    expect(refillSpellSlot(refillSpellSlot(createSpellSlots(7)))).toEqual(refillSpellSlot(refillSpellSlot(createSpellSlots(7))))
-  })
-
-  it('refills the slot of a bought spell on the next refill', () => {
-    const full = { ...createSpellSlots(7), spellSlots: ['heal', 'move', 'swap', 'evolve'] satisfies SpellId[] }
-    const afterPurchase = { ...full, spellSlots: full.spellSlots.with(1, null) }
-
-    const refilled = refillSpellSlot(afterPurchase).spellSlots
-
-    expect(refilled[1]).not.toBeNull()
-    expect(['heal', 'swap', 'evolve']).not.toContain(refilled[1])
-    expect(refilled.with(1, null)).toEqual(afterPurchase.spellSlots)
   })
 })

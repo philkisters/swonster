@@ -4,7 +4,7 @@ import { getHealthChanges } from '../game/healthChanges'
 import { createRock, ROCK_HITS } from '../game/obstacles'
 import { createSpawnQueue } from '../game/spawning'
 import { createSpellSlots } from '../game/spellSlots'
-import { castSpell, SPELLS } from '../game/spells'
+import { castSpell, getSpellTargets, SPELLS } from '../game/spells'
 import { getTargetOptions } from '../game/targeting'
 import type { Target } from '../game/targeting'
 import type { Faction, GameEvent, GameState, Monster, SpellId } from '../game/types'
@@ -27,6 +27,7 @@ function createState(width: number, height: number, pieces: [number, Monster][],
     score: 0,
     gold: 100,
     xp: 0,
+    spellUpgrades: {},
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...createSpawnQueue(42),
@@ -38,14 +39,14 @@ function createState(width: number, height: number, pieces: [number, Monster][],
 const cell = (index: number): Target => ({ shape: 'cell', index })
 
 describe('rock spell', () => {
-  it('costs 1 gold and places an undamaged rock on a free cell', () => {
+  it('places an undamaged rock on a free cell without spending gold', () => {
     const state = createState(3, 1, [[0, createMonster('ally', 'player')]], 'rock')
 
     const result = castSpell(state, 0, [cell(2)])
 
     expect(SPELLS.rock.cost).toBe(1)
     expect(result.valid).toBe(true)
-    expect(result.state.gold).toBe(99)
+    expect(result.state.gold).toBe(100)
     expect(result.state.cells[2]).toMatchObject({ faction: 'neutral', typeId: 'rock', hp: ROCK_HITS, movable: false })
   })
 
@@ -160,8 +161,9 @@ describe('rocks on the board', () => {
     const pieces: [number, Monster][] = [[0, createRock('rock')], [1, createMonster('enemy', 'enemy')]]
     const barrage = castSpell(createState(3, 1, pieces, 'fireballBarrage'), 0, [{ shape: 'row', index: 0 }])
 
-    for (const spellId of ['fireball', 'superMove', 'superSwap', 'freeze'] as const) {
-      const options = getTargetOptions(createState(3, 1, pieces, spellId), SPELLS[spellId].targets)
+    for (const spellId of ['fireball', 'move', 'swap', 'freeze'] as const) {
+      const upgrades = { move: { enemyTargeting: true }, swap: { enemyTargeting: true } }
+      const options = getTargetOptions(createState(3, 1, pieces, spellId), getSpellTargets(spellId, upgrades))
 
       expect(options).not.toContainEqual(cell(0))
     }

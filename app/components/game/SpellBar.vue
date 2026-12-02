@@ -15,12 +15,12 @@
           type="button"
           class="spell-card"
           :class="{
-            'spell-card--active': targeting?.slot === slot,
-            'spell-card--unavailable': card.status !== 'ready'
+            'spell-card--active': shopSalePrices ? selectedSaleSlot === slot : targeting?.slot === slot,
+            'spell-card--unavailable': !shopSalePrices && card.status !== 'ready'
           }"
           :disabled="disabled"
-          :aria-pressed="targeting?.slot === slot"
-          :aria-label="`${card.spell.name}, ${card.cost} gold`"
+          :aria-pressed="shopSalePrices ? selectedSaleSlot === slot : targeting?.slot === slot"
+          :aria-label="`${card.spell.name}, banked spell${shopSalePrices ? `, slot ${slot + 1}` : ''}`"
           @pointerdown="startPress(slot)"
           @pointerup="endPress"
           @pointerleave="endPress"
@@ -37,17 +37,6 @@
             draggable="false"
           >
           <span class="spell-card-name">{{ card.spell.name }}</span>
-          <span
-            class="spell-cost spell-card-cost"
-            :class="{ 'spell-cost--short': card.status === 'too-expensive' }"
-          >
-            <img
-              class="spell-cost-icon"
-              :src="spriteUrl('/sprites/ui/gold.png')"
-              alt=""
-            >
-            {{ card.cost }}
-          </span>
         </button>
       </li>
     </ul>
@@ -68,22 +57,30 @@
           <div class="spell-detail-text">
             <p class="spell-detail-title">
               {{ shownCard.spell.name }}
-              <span
-                class="spell-cost"
-                :class="{ 'spell-cost--short': shownCard.status === 'too-expensive' }"
-              >
-                <img
-                  class="spell-cost-icon"
-                  :src="spriteUrl('/sprites/ui/gold.png')"
-                  alt="Gold"
-                >
-                {{ shownCard.cost }}
-              </span>
             </p>
             <p class="spell-detail-description">
-              {{ shownCard.spell.description }}
+              {{ shownCard.description }}
             </p>
           </div>
+          <button
+            v-if="shopSalePrices && selectedSaleSlot !== null && shopSalePrices[selectedSaleSlot] != null"
+            type="button"
+            class="spell-detail-confirm"
+            :disabled="disabled"
+            :aria-label="`Sell ${shownCard.spell.name} in slot ${selectedSaleSlot + 1} for ${shopSalePrices[selectedSaleSlot]} gold`"
+            @click="emit('sell', selectedSaleSlot)"
+          >
+            Sell · {{ shopSalePrices[selectedSaleSlot] }} gold
+          </button>
+          <button
+            v-if="targeting?.canConfirm"
+            type="button"
+            class="spell-detail-confirm"
+            :disabled="disabled"
+            @click="emit('confirm')"
+          >
+            Cast
+          </button>
           <button
             v-if="targeting"
             type="button"
@@ -112,14 +109,13 @@
           v-else
           class="spell-detail-note"
         >
-          {{ STATUS_NOTES[shownCard.status] }}
+          {{ shopSalePrices ? 'Select a spell to sell it in the shop.' : STATUS_NOTES[shownCard.status] }}
         </p>
       </template>
       <p
         v-else
         class="spell-detail-hint"
-      >
-      </p>
+      >{{ shopSalePrices ? 'Select a banked spell to inspect or sell it.' : '' }}</p>
     </div>
   </section>
 </template>
@@ -131,33 +127,45 @@ import type { SpellCard, SpellTargeting } from '~/composables/useSpellCasting'
 const LONG_PRESS_MS = 400
 const STATUS_NOTES: Record<SpellCard['status'], string> = {
   'ready': 'Tap the card to cast it.',
-  'too-expensive': 'Not enough gold.',
   'no-target': 'No valid target on the board right now.'
 }
 
 const props = defineProps<{
   cards: readonly (SpellCard | null)[]
   targeting: SpellTargeting | null
+  shopSalePrices?: readonly (number | null)[]
   disabled?: boolean
 }>()
 const emit = defineEmits<{
   select: [slot: number]
   cancel: []
+  confirm: []
+  sell: [slot: number]
 }>()
 
 const spriteUrl = useSpriteUrl()
 const inspectedSlot = ref<number | null>(null)
+const selectedSaleSlot = ref<number | null>(null)
 let pressTimer: ReturnType<typeof setTimeout> | undefined
 let longPressed = false
 
 const shownCard = computed(() => {
-  const slot = props.targeting?.slot ?? inspectedSlot.value
+  const slot = props.shopSalePrices ? selectedSaleSlot.value : props.targeting?.slot ?? inspectedSlot.value
 
   return slot === null ? null : props.cards[slot] ?? null
 })
 
 watch(() => props.targeting?.slot, (slot) => {
   if (slot === undefined) inspectedSlot.value = null
+})
+
+watch(() => !!props.shopSalePrices, () => {
+  selectedSaleSlot.value = null
+  inspectedSlot.value = null
+})
+
+watch(() => props.cards, (cards) => {
+  if (selectedSaleSlot.value !== null && !cards[selectedSaleSlot.value]) selectedSaleSlot.value = null
 })
 
 onBeforeUnmount(() => clearTimeout(pressTimer))
@@ -168,6 +176,10 @@ function startPress(slot: number) {
   pressTimer = setTimeout(() => {
     longPressed = true
     inspectedSlot.value = slot
+    if (props.shopSalePrices) {
+      selectedSaleSlot.value = slot
+      return
+    }
   }, LONG_PRESS_MS)
 }
 
@@ -186,6 +198,10 @@ function onClick(slot: number, card: SpellCard) {
   }
 
   inspectedSlot.value = slot
+  if (props.shopSalePrices) {
+    selectedSaleSlot.value = slot
+    return
+  }
   if (card.status === 'ready' || props.targeting?.slot === slot) emit('select', slot)
 }
 </script>
@@ -290,37 +306,6 @@ function onClick(slot: number, card: SpellCard) {
   color: var(--ui-text-muted);
 }
 
-.spell-cost {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  color: var(--game-gold-text);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.spell-cost--short {
-  color: var(--ui-color-error-500);
-}
-
-.spell-cost-icon {
-  width: 1em;
-  height: 1em;
-  object-fit: contain;
-}
-
-.spell-card-cost {
-  position: absolute;
-  top: -0.35rem;
-  right: -0.25rem;
-  padding: 0.2rem 0.4rem 0.2rem 0.3rem;
-  border: 1px solid var(--ui-border-accented);
-  border-radius: 999px;
-  background: var(--ui-bg);
-}
-
 .spell-detail {
   display: flex;
   min-height: 6.6rem;
@@ -411,7 +396,8 @@ function onClick(slot: number, card: SpellCard) {
   opacity: 0.65;
 }
 
-.spell-detail-cancel {
+.spell-detail-cancel,
+.spell-detail-confirm {
   flex: 0 0 auto;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--ui-border);
@@ -423,7 +409,8 @@ function onClick(slot: number, card: SpellCard) {
   cursor: pointer;
 }
 
-.spell-detail-cancel:hover {
+.spell-detail-cancel:hover,
+.spell-detail-confirm:hover {
   border-color: var(--ui-border-accented);
 }
 

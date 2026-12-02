@@ -1,10 +1,22 @@
 import { z } from 'zod'
 
 export const SPELL_IDS = [
-  'fireball', 'fireballBarrage', 'move', 'swap', 'superMove', 'superSwap',
+  'fireball', 'fireballBarrage', 'move', 'swap',
   'typeChange', 'fusion', 'convertEnemy', 'heal', 'evolve', 'rock', 'freeze'
 ] as const
 export const spellIdSchema = z.enum(SPELL_IDS)
+const legacySpellIdSchema = z.enum([...SPELL_IDS, 'superMove', 'superSwap'])
+
+function migrateSpellId(id: z.infer<typeof legacySpellIdSchema>): z.infer<typeof spellIdSchema> {
+  return id === 'superMove' ? 'move' : id === 'superSwap' ? 'swap' : id
+}
+
+export const persistedSpellIdSchema = legacySpellIdSchema.transform(migrateSpellId)
+
+const availableSpellsSchema = z.array(legacySpellIdSchema)
+  .refine(ids => new Set(ids).size === ids.length, 'Available spells must be unique')
+  .transform(ids => [...new Set(ids.map(migrateSpellId))])
+  .readonly()
 
 const monsterTypeSchema = z.looseObject({
   name: z.string().refine(value => value.trim().length > 0, 'Name must not be blank'),
@@ -60,9 +72,11 @@ export const gameConfigSchema = z.looseObject({
   friendlyMergeScore: z.number().min(0).max(100000),
   friendlyMergeScoreMultiplier: z.number().min(1).max(10),
   enemyTierUnlockPlayerTier: z.number().int().min(1).max(100).nullish(),
-  spellSlotCount: z.number().int().min(1).max(SPELL_IDS.length),
+  // Previously published configurations can have slots for the two removed Super spells.
+  spellSlotCount: z.number().int().min(1).max(SPELL_IDS.length + 2),
   spellRefillInterval: z.number().int().min(1).max(10000),
-  availableSpells: z.array(spellIdSchema).readonly().default(() => [...SPELL_IDS]),
+  shopInterval: z.number().int().min(1).max(10000).default(10),
+  availableSpells: availableSpellsSchema.default(() => [...SPELL_IDS]),
   spellCostModifier: z.number().min(0).max(100000).default(1),
   monsterTypes: monsterTypesSchema,
   playerMonsterTypes: z.array(z.string().min(1)).min(1).readonly().default(['dragon', 'griffin'])
@@ -82,10 +96,6 @@ export const gameConfigSchema = z.looseObject({
       path: ['startingEnemyMonsterCount'],
       message: 'Starting monsters must fit on the board'
     })
-  }
-
-  if (new Set(config.availableSpells).size !== config.availableSpells.length) {
-    ctx.addIssue({ code: 'custom', path: ['availableSpells'], message: 'Available spells must be unique' })
   }
 
   const seen = new Set<string>()
@@ -121,6 +131,8 @@ export function isGameConfig(value: unknown): value is GameConfig {
     && value !== null
     && 'playerMonsterTypes' in value
     && 'availableSpells' in value
+    && Array.isArray(value.availableSpells)
+    && value.availableSpells.every(id => spellIdSchema.safeParse(id).success)
     && 'spellCostModifier' in value
     && gameConfigSchema.safeParse(value).success
 }

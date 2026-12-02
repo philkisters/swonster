@@ -33,7 +33,7 @@ function createState(width: number, height: number, monsters: [number, Monster][
     cells[index] = monster
   }
 
-  return { width, height, cells, turn: 0, score: 0, gold: 0, xp: 0, enemyTierUnlockTurn: null, gameOver: false, ...spawnState, ...createSpellSlots() }
+  return { width, height, cells, turn: 0, score: 0, gold: 0, xp: 0, spellUpgrades: {}, enemyTierUnlockTurn: null, gameOver: false, ...spawnState, ...createSpellSlots() }
 }
 
 describe('executeTurn movement and merging', () => {

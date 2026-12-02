@@ -330,9 +330,9 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     const player = doc(firestore, 'players', playerId)
     const savedState = persistedGameStateSchema.parse(state)
     const savedHistory = spawnHistorySchema.parse(history.slice(-7))
-    const savedAction: GameAction = action.type === 'move'
-      ? { ...action }
-      : { ...action, targets: action.targets.map(target => ({ ...target })) }
+    const savedAction: GameAction = action.type === 'spell'
+      ? { ...action, targets: action.targets.map(target => ({ ...target })) }
+      : { ...action }
     const sequence = ++current.step
     current.highScore = Math.max(current.highScore, state.score)
     const highScore = current.highScore

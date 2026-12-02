@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInitialState } from '../game/initialState'
 import { DEFAULT_GAME_CONFIG } from '../game/config'
 import { executeTurn } from '../game/engine'
+import { buyShopSpell, buyUpgrade, leaveShop, openScheduledShop } from '../game/shop'
 import { ArchivedConfigError, useGameTracking } from '../app/composables/useGameTracking'
 
 const firebase = vi.hoisted(() => ({
@@ -274,7 +275,19 @@ describe('game tracking', () => {
     await expect(tracking.loadActiveGame()).resolves.toMatchObject({
       state: createInitialState(42), history, usesArchivedConfig: false,
     })
-    const state = { ...createInitialState(42), turn: 3, score: 15 }
+    const state = {
+      ...createInitialState(42),
+      turn: 3,
+      score: 15,
+      spellUpgrades: {
+        fireball: { damage: 4 },
+        fireballBarrage: { damage: 12 },
+        move: { enemyTargeting: true, range: 4 },
+        swap: { range: 2 },
+        heal: { healing: 3, targets: 3, range: 4 },
+        freeze: { duration: 4, damage: 5 }
+      }
+    }
     tracking.record({ type: 'move', direction: 'up' }, state, history)
     await tracking.end()
     expect(firebase.documents.get('players/abcde12345/games/new-game')?.status).toBe('active')
@@ -286,6 +299,63 @@ describe('game tracking', () => {
     resumed.record({ type: 'move', direction: 'left' }, { ...state, turn: 4 }, history)
     await resumed.end()
     expect(firebase.documents.has('players/abcde12345/games/new-game/steps/0000000002')).toBe(true)
+  })
+
+  it('resumes legacy super spell cards as normal cards without unlocking upgrades', async () => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const path = 'players/abcde12345/games/new-game'
+    const savedGame = firebase.documents.get(path)!
+    firebase.documents.set(path, {
+      ...savedGame,
+      state: {
+        ...createInitialState(42),
+        spellSlots: ['superMove', 'superSwap', null, null],
+        spellUpgrades: { fireball: { damage: 3 } }
+      }
+    })
+
+    firebase.documents.set('configs/daily-1', {
+      name: 'Daily',
+      rules: { ...DEFAULT_GAME_CONFIG, availableSpells: ['move', 'swap', 'superMove', 'superSwap'] }
+    })
+
+    const resumed = await tracking.loadActiveGame()
+    expect(resumed?.state.spellSlots).toEqual(['move', 'swap', null, null])
+    expect(resumed?.state.spellUpgrades).toEqual({ fireball: { damage: 3 } })
+    expect(resumed?.config.rules.availableSpells).toEqual(['move', 'swap'])
+  })
+
+  it('records shop transactions and resumes the same offers and purchase limit', async () => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const opened = openScheduledShop({ ...createInitialState(42), turn: 10, gold: 100, xp: 100 })
+    const upgrade = opened.shop!.upgrades[0]!
+    const spell = opened.shop!.spells[0]!
+    tracking.record({ type: 'move', direction: 'left' }, opened, history)
+    const upgraded = buyUpgrade(opened, upgrade).state
+    tracking.record({ type: 'shop-upgrade', upgradeId: upgrade }, upgraded, history)
+    const bought = buyShopSpell(upgraded, 0).state
+    tracking.record({ type: 'shop-buy', offer: 0 }, bought, history)
+    await tracking.end()
+
+    const resumed = useGameTracking()
+    await resumed.connect()
+    const saved = await resumed.loadActiveGame()
+    expect(saved?.state).toEqual({ ...bought, config: config.rules })
+    expect(saved?.state.shop?.upgradePurchased).toBe(true)
+    expect(saved?.state.shop?.spells[0]).toBeNull()
+    expect(saved?.state.spellSlots[0]).toBe(spell)
+    expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000002')).toMatchObject({
+      type: 'shop-upgrade', upgradeId: upgrade
+    })
+    const left = leaveShop(saved!.state).state
+    resumed.record({ type: 'shop-leave' }, left, history)
+    await resumed.end()
+    expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000004'))
+      .toMatchObject({ type: 'shop-leave' })
   })
 
   it('loads the latest archived config for an existing game', async () => {

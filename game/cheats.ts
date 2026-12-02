@@ -8,8 +8,8 @@ export function addGold(state: GameState, amount: number): GameState {
 }
 
 /**
- * Development cheat: puts a spell on offer in the first empty slot, or in the last slot when all are taken.
- * A spell the run's rules leave out is added to them, so it can be bought like any other.
+ * Development cheat: puts a spell in the first empty bank slot, or in the last slot when all are taken.
+ * A spell the run's rules leave out is added to them, so it can be cast.
  */
 export function offerSpell(state: GameState, spellId: SpellId): GameState {
   const emptySlot = state.spellSlots.indexOf(null)

@@ -1,7 +1,7 @@
 import { DEFAULT_GAME_CONFIG, getMonsterDefinition, getMonsterStats, getMonsterTypeIds } from './config'
 import type { GameConfig } from './config'
 import { createSpawnQueue } from './spawning'
-import { createSpellSlots, refillSpellSlot } from './spellSlots'
+import { createSpellSlots } from './spellSlots'
 import { chooseRunSeed, nextSeed } from './rng'
 import type { GameState, Monster } from './types'
 
@@ -75,9 +75,11 @@ export function createInitialState(seed?: number, config: GameConfig = DEFAULT_G
     score: 0,
     gold: 0,
     xp: 0,
+    spellUpgrades: {},
+    shop: null,
     enemyTierUnlockTurn: null,
     gameOver: false,
     ...spawnState,
-    ...refillSpellSlot(createSpellSlots(initialSeed, config), config)
+    ...createSpellSlots(initialSeed)
   }
 }

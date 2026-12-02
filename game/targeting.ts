@@ -13,6 +13,10 @@ export interface Target {
 export interface TargetStep {
   kind: TargetKind
   prompt: string
+  /** Allows the selection to end before this and all subsequent optional steps. */
+  optional?: boolean
+  /** Limits this pick to cells within Chebyshev distance of an earlier cell pick. */
+  range?: { fromStep: number, distance: number }
   /** Narrows monster targets further; `picked` holds the monsters chosen in earlier steps. */
   accepts?: (monster: Monster, picked: Monster[]) => boolean
 }
@@ -25,6 +29,12 @@ export interface TargetBoard {
 
 export function isSameTarget(first: Target, second: Target): boolean {
   return first.shape === second.shape && first.index === second.index
+}
+
+export function isWithinCellRange(width: number, origin: number, index: number, distance: number): boolean {
+  const dx = Math.abs(index % width - origin % width)
+  const dy = Math.abs(Math.floor(index / width) - Math.floor(origin / width))
+  return Math.max(dx, dy) <= distance
 }
 
 export function getTargetCells(board: Pick<GameState, 'width' | 'height'>, target: Target): number[] {
@@ -66,14 +76,18 @@ function getCandidates(board: TargetBoard, step: TargetStep, chosen: Target[]): 
   return board.cells.flatMap((monster, index) => {
     const target: Target = { shape: 'cell', index }
     const alreadyChosen = chosen.some(other => isSameTarget(other, target))
+    const origin = step.range && chosen[step.range.fromStep]
+    const inRange = !step.range || (origin?.shape === 'cell'
+      && isWithinCellRange(board.width, origin.index, index, step.range.distance))
 
-    return !alreadyChosen && matchesStep(step, monster, picked) ? [target] : []
+    return !alreadyChosen && inRange && matchesStep(step, monster, picked) ? [target] : []
   })
 }
 
 function canComplete(board: TargetBoard, steps: TargetStep[], chosen: Target[]): boolean {
   const step = steps[chosen.length]
   if (!step) return true
+  if (steps.slice(chosen.length).every(remaining => remaining.optional)) return true
 
   return getCandidates(board, step, chosen)
     .some(candidate => canComplete(board, steps, [...chosen, candidate]))
@@ -93,7 +107,8 @@ export function hasTargets(board: TargetBoard, steps: TargetStep[]): boolean {
 }
 
 export function isValidSelection(board: TargetBoard, steps: TargetStep[], targets: Target[]): boolean {
-  return targets.length === steps.length
+  return targets.length <= steps.length
+    && steps.slice(targets.length).every(step => step.optional)
     && targets.every((target, step) =>
       getTargetOptions(board, steps, targets.slice(0, step)).some(option => isSameTarget(option, target))
     )

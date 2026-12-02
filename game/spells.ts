@@ -5,20 +5,18 @@ import {
   getMonsterStats,
   getMonsterTypeIds
 } from './config'
-import { FREEZE_TURNS, freezeMonster, isFrozen } from './freezing'
+import { freezeMonster, isFrozen } from './freezing'
 import { createRock, isObstacle, ROCK_HITS } from './obstacles'
+import { getFreezeDamagePercent, getFreezeDuration, getHealPercent, getHealRange, getHealTargetCount, getMovementSpellRange, getSpellDamagePercent } from './spellUpgrades'
 import { getTargetCells, isValidSelection } from './targeting'
 import type { Target, TargetStep } from './targeting'
-import type { GameState, Monster, SpellId } from './types'
-
-export const FIREBALL_DAMAGE = 6
-export const FIREBALL_BARRAGE_DAMAGE = 3
+import type { GameState, Monster, SpellId, SpellUpgrades } from './types'
 
 export interface SpellDefinition {
   name: string
-  description: string
+  description: string | ((upgrades: Readonly<SpellUpgrades>) => string)
   cost: number
-  targets: TargetStep[]
+  targets: TargetStep[] | ((upgrades: Readonly<SpellUpgrades>) => TargetStep[])
   cast: (state: GameState, ...targets: Target[]) => GameState
 }
 
@@ -28,11 +26,11 @@ export interface SpellResult {
 }
 
 function fireball(state: GameState, target: Target): GameState {
-  return damage(state, [target.index], FIREBALL_DAMAGE)
+  return damage(state, [target.index], getSpellDamagePercent('fireball', state.spellUpgrades))
 }
 
 function fireballBarrage(state: GameState, line: Target): GameState {
-  return damage(state, getTargetCells(state, line), FIREBALL_BARRAGE_DAMAGE)
+  return damage(state, getTargetCells(state, line), getSpellDamagePercent('fireballBarrage', state.spellUpgrades))
 }
 
 function move(state: GameState, from: Target, to: Target): GameState {
@@ -70,10 +68,13 @@ function convertEnemy(state: GameState, target: Target): GameState {
   return withCells(state, [target.index, { ...monsterAt(state, target), faction: 'player' }])
 }
 
-function heal(state: GameState, target: Target): GameState {
-  const monster = monsterAt(state, target)
-
-  return withCells(state, [target.index, { ...monster, hp: monster.maxHp }])
+function heal(state: GameState, ...targets: Target[]): GameState {
+  const percent = getHealPercent(state.spellUpgrades)
+  return withCells(state, ...targets.map((target): [number, Monster] => {
+    const monster = monsterAt(state, target)
+    const restored = Math.ceil(monster.maxHp * percent / 100)
+    return [target.index, { ...monster, hp: Math.min(monster.maxHp, monster.hp + restored) }]
+  }))
 }
 
 function evolve(state: GameState, target: Target): GameState {
@@ -85,62 +86,47 @@ function placeRock(state: GameState, target: Target): GameState {
 }
 
 function freeze(state: GameState, target: Target): GameState {
-  return withCells(state, [target.index, freezeMonster(monsterAt(state, target))])
+  return withCells(state, [target.index, freezeMonster(monsterAt(state, target), getFreezeDuration(state.spellUpgrades), getFreezeDamagePercent(state.spellUpgrades))])
 }
 
 export const SPELLS: Record<SpellId, SpellDefinition> = {
   fireball: {
     name: 'Fireball',
-    description: `Deals ${FIREBALL_DAMAGE} damage to any monster, friend or foe.`,
+    description: upgrades => `Deals ${getSpellDamagePercent('fireball', upgrades)}% of maximum HP as damage to any monster, friend or foe, rounded up.`,
     cost: 5,
     targets: [{ kind: 'anyMonster', prompt: 'Pick a monster to burn' }],
     cast: fireball
   },
-  // TODO: scale fireball barrage damage
   fireballBarrage: {
     name: 'Fireball Barrage',
-    description: `Deals ${FIREBALL_BARRAGE_DAMAGE} damage to every monster, friend or foe, in a row or column with an enemy.`,
+    description: upgrades => `Deals ${getSpellDamagePercent('fireballBarrage', upgrades)}% of maximum HP as damage to every monster, friend or foe, in a row or column with an enemy, rounded up.`,
     cost: 20,
     targets: [{ kind: 'enemyLine', prompt: 'Pick a row or column to bombard' }],
     cast: fireballBarrage
   },
   move: {
     name: 'Move',
-    description: 'Moves one of your monsters to any free cell.',
+    description: upgrades => `Moves ${upgrades.move?.enemyTargeting ? 'any monster, friend or foe,' : 'one of your monsters'} to a free cell within range ${getMovementSpellRange('move', upgrades)}, including diagonally.`,
     cost: 5,
-    targets: [
-      { kind: 'ownMonster', prompt: 'Pick one of your monsters' },
-      { kind: 'freeCell', prompt: 'Pick a free cell to move it to' }
+    targets: upgrades => [
+      upgrades.move?.enemyTargeting
+        ? { kind: 'anyMonster', prompt: 'Pick any monster' }
+        : { kind: 'ownMonster', prompt: 'Pick one of your monsters' },
+      { kind: 'freeCell', prompt: 'Pick a free cell within range to move it to', range: { fromStep: 0, distance: getMovementSpellRange('move', upgrades) } }
     ],
     cast: move
   },
   swap: {
     name: 'Swap',
-    description: 'Swaps the places of two of your monsters.',
+    description: upgrades => `Swaps the places of ${upgrades.swap?.enemyTargeting ? 'any two monsters, friend or foe,' : 'two of your monsters'} within range ${getMovementSpellRange('swap', upgrades)}, including diagonally.`,
     cost: 5,
-    targets: [
-      { kind: 'ownMonster', prompt: 'Pick one of your monsters' },
-      { kind: 'ownMonster', prompt: 'Pick another of your monsters to swap with' }
-    ],
-    cast: swap
-  },
-  superMove: {
-    name: 'Super Move',
-    description: 'Moves any monster, friend or foe, to any free cell.',
-    cost: 8,
-    targets: [
-      { kind: 'anyMonster', prompt: 'Pick any monster' },
-      { kind: 'freeCell', prompt: 'Pick a free cell to move it to' }
-    ],
-    cast: move
-  },
-  superSwap: {
-    name: 'Super Swap',
-    description: 'Swaps the places of any two monsters, friend or foe.',
-    cost: 8,
-    targets: [
-      { kind: 'anyMonster', prompt: 'Pick any monster' },
-      { kind: 'anyMonster', prompt: 'Pick another monster to swap with' }
+    targets: upgrades => [
+      upgrades.swap?.enemyTargeting
+        ? { kind: 'anyMonster', prompt: 'Pick any monster' }
+        : { kind: 'ownMonster', prompt: 'Pick one of your monsters' },
+      upgrades.swap?.enemyTargeting
+        ? { kind: 'anyMonster', prompt: 'Pick a monster within range to swap with', range: { fromStep: 0, distance: getMovementSpellRange('swap', upgrades) } }
+        : { kind: 'ownMonster', prompt: 'Pick a monster of yours within range to swap with', range: { fromStep: 0, distance: getMovementSpellRange('swap', upgrades) } }
     ],
     cast: swap
   },
@@ -153,13 +139,14 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   },
   fusion: {
     name: 'Fusion',
-    description: 'Fuses two of your monsters of the same level into the next level. The first pick sets the type.',
+    description: 'Fuses two neighboring monsters of yours of the same level, including diagonally. The first pick sets the type.',
     cost: 40,
     targets: [
       { kind: 'ownMonster', prompt: 'Pick the monster that grows' },
       {
         kind: 'ownMonster',
-        prompt: 'Pick a same-level monster to fuse into it',
+        prompt: 'Pick a neighboring same-level monster to fuse into it',
+        range: { fromStep: 0, distance: 1 },
         accepts: (monster, [base]) => monster.tier === base?.tier
       }
     ],
@@ -174,13 +161,15 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   },
   heal: {
     name: 'Heal',
-    description: 'Restores one of your monsters to full health.',
+    description: upgrades => `Restores ${getHealPercent(upgrades)}% of maximum HP, rounded up, to up to ${getHealTargetCount(upgrades)} wounded monster(s) of yours. Additional targets must be within range ${getHealRange(upgrades)} of the first, including diagonally.`,
     cost: 15,
-    targets: [{
+    targets: upgrades => Array.from({ length: getHealTargetCount(upgrades) }, (_, index): TargetStep => ({
       kind: 'ownMonster',
-      prompt: 'Pick a wounded monster of yours',
+      prompt: index === 0 ? 'Pick a wounded monster of yours' : 'Pick another wounded monster within range or cast',
+      optional: index > 0,
+      ...(index > 0 ? { range: { fromStep: 0, distance: getHealRange(upgrades) } } : {}),
       accepts: monster => monster.hp < monster.maxHp
-    }],
+    })),
     cast: heal
   },
   evolve: {
@@ -199,7 +188,7 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   },
   freeze: {
     name: 'Freeze',
-    description: `Freezes any monster, friend or foe, in place for ${FREEZE_TURNS} turns. It cannot slide or merge, but still fights.`,
+    description: upgrades => `Freezes any monster, friend or foe, for ${getFreezeDuration(upgrades)} turn(s). It cannot move, merge, or fight and takes ${getFreezeDamagePercent(upgrades)}% of maximum HP as damage per turn, rounded up.`,
     cost: 5,
     targets: [{
       kind: 'anyMonster',
@@ -210,29 +199,36 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   }
 }
 
+export function getSpellDescription(spellId: SpellId, upgrades: Readonly<SpellUpgrades>): string {
+  const description = SPELLS[spellId].description
+  return typeof description === 'function' ? description(upgrades) : description
+}
+
+export function getSpellTargets(spellId: SpellId, upgrades: Readonly<SpellUpgrades>): TargetStep[] {
+  const targets = SPELLS[spellId].targets
+  return typeof targets === 'function' ? targets(upgrades) : targets
+}
+
 export function getSpellCost(spellId: SpellId, modifier = 1): number {
   return Math.round(SPELLS[spellId].cost * modifier)
 }
 
-/** Buys the spell in a slot and casts it on the chosen targets. Casting does not use up a turn. */
+/** Casts and consumes a banked spell without spending gold or using a turn. */
 export function castSpell(state: GameState, slot: number, targets: Target[]): SpellResult {
   const config = state.config ?? DEFAULT_GAME_CONFIG
   const spellId = state.spellSlots[slot]
   const spell = spellId ? SPELLS[spellId] : null
-  const cost = spellId ? getSpellCost(spellId, config.spellCostModifier) : 0
   if (
     !spell || !spellId
     || !config.availableSpells.includes(spellId)
-    || state.gameOver
-    || state.gold < cost
-    || !isValidSelection(state, spell.targets, targets)
+    || state.gameOver || state.shop
+    || !isValidSelection(state, getSpellTargets(spellId, state.spellUpgrades), targets)
   ) {
     return { state, valid: false }
   }
 
   const next = spell.cast({
     ...state,
-    gold: state.gold - cost,
     spellSlots: state.spellSlots.with(slot, null)
   }, ...targets)
   const unlockTier = config.enemySpawnCurve ? undefined : config.enemyTierUnlockPlayerTier
@@ -273,13 +269,14 @@ function withCells(state: GameState, ...changes: [index: number, monster: Monste
   return { ...state, cells }
 }
 
-function damage(state: GameState, indices: number[], damage: number): GameState {
+function damage(state: GameState, indices: number[], percent: number): GameState {
   let next = state
 
   for (const index of indices) {
     const monster = state.cells[index]
     if (monster == null || isObstacle(monster)) continue
 
+    const damage = Math.ceil(monster.maxHp * percent / 100)
     if (monster.hp > damage) {
       next = withCells(next, [index, { ...monster, hp: monster.hp - damage }])
       continue

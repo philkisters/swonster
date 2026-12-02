@@ -14,6 +14,18 @@ Move all monsters on the board at once by using the arrow keys, WASD, or touch g
 
 Position matters: monsters attack adjacent opponents in the direction of movement, and surviving defenders can counterattack. Every valid move adds a new monster to the board, while the spawn preview lets you plan for what is coming next.
 
+Every 10 valid turns by default, the shop offers two random permanent spell upgrades and up to four distinct spells. Buy at most one upgrade per visit with XP; its price is 10 XP times the level being purchased. Buy spells with gold and hold up to four in your bank, including duplicates. Cast banked spells for free or sell them in the shop for half their purchase price, rounded down. The shop interval is configurable with `shopInterval`; spell prices use the configured `spellCostModifier`.
+
+The shop covers the board while the spell bank remains accessible. Select a banked spell to inspect or sell it; the game resumes when you leave the shop.
+
+Move, Swap and Fusion initially target neighboring cells, including diagonals. Move and Swap each have independent upgrades for range (up to 4 cells in any direction, including diagonals) and enemy targeting. After choosing the first monster, valid targets are highlighted green and cells outside the spell's range are highlighted red.
+
+Fireball and Fireball Barrage deal damage based on each target's maximum HP, rounded up. Both start at 20%. Fireball gains 10 percentage points per damage level, up to 100% at level 9; Fireball Barrage gains 5 points per level, up to 75% at level 12.
+
+Heal restores 25% of a friendly monster's maximum HP, rounded up and capped at full health. Its healing upgrade reaches 100% in four levels; a separate target upgrade allows healing up to three wounded friendly monsters per cast. Additional targets must be within range of the first, including diagonally; an independent range upgrade increases that range from 1 to 4 cells.
+
+Freeze lasts one valid turn by default, upgradeable to four. A separate damage upgrade adds 0%, 2.5%, 5%, 7.5%, or 10% of maximum HP per frozen turn, rounded up; this affects both allies and enemies. The damage level is fixed when the spell is cast, and ticks after combat on each frozen turn, including the last.
+
 The run ends when no friendly monsters remain or there is no room left for the next spawn.
 
 ## Increasing pressure
