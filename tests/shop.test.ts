@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_GAME_CONFIG } from '../game/config'
 import { executeTurn } from '../game/engine'
 import { createInitialState } from '../game/initialState'
-import { buyShopSpell, buyUpgrade, getUpgradePrice, leaveShop, openScheduledShop, sellBankSpell } from '../game/shop'
+import { buyShopSpell, buyUpgrade, getSpellSalePrice, getUpgradePrice, leaveShop, openScheduledShop, sellBankSpell } from '../game/shop'
 import { SPELL_UPGRADE_DEFINITIONS, UPGRADE_IDS } from '../game/spellUpgrades'
-import { castSpell, getSpellDescription } from '../game/spells'
+import { castSpell, getSpellCost, getSpellDescription, SPELLS } from '../game/spells'
 import { getUpcomingTimeline } from '../game/spawning'
 import { persistedGameStateSchema, spawnHistorySchema } from '../game/stateValidation'
 import type { UpgradeId } from '../game/spellUpgrades'
@@ -178,11 +178,45 @@ describe('shop transactions', () => {
       expect(result.valid).toBe(true)
       state = result.state
       expect(definition.level(state.spellUpgrades)).toBe(level)
+      expect(getSpellCost(definition.spellId, state.spellUpgrades)).toBe(SPELLS[definition.spellId].cost + level - 1)
     }
     state.shop = { upgrades: [id], spells: [], upgradePurchased: false }
     expect(buyUpgrade(state, id).valid).toBe(false)
     const persisted = persistedGameStateSchema.parse(state)
     expect(persisted.spellUpgrades).toEqual(state.spellUpgrades)
+  })
+
+  it('adds one to each spell base price per upgrade across its tracks before the modifier', () => {
+    const upgrades = {
+      fireball: { damage: 4 },
+      move: { range: 3, enemyTargeting: true },
+      heal: { healing: 2, targets: 3, range: 4 }
+    }
+    expect(getSpellCost('fireball', upgrades)).toBe(SPELLS.fireball.cost + 3)
+    expect(getSpellCost('move', upgrades)).toBe(SPELLS.move.cost + 3)
+    expect(getSpellCost('heal', upgrades)).toBe(SPELLS.heal.cost + 6)
+    expect(getSpellCost('swap', upgrades)).toBe(SPELLS.swap.cost)
+    expect(getSpellCost('rock', upgrades)).toBe(SPELLS.rock.cost)
+    expect(getSpellCost('move', upgrades, 0.5)).toBe(4)
+    expect(getSpellCost('move', upgrades, 0)).toBe(0)
+  })
+
+  it('immediately uses upgraded spell prices for purchases and sales, including after saving', () => {
+    const state = inShop()
+    state.gold = 5
+    state.spellSlots = ['fireball', null, null, null]
+    state.shop = { upgrades: ['fireball.damage'], spells: ['fireball'], upgradePurchased: false }
+    const upgraded = buyUpgrade(state, 'fireball.damage').state
+    expect(getSpellCost('fireball', upgraded.spellUpgrades)).toBe(6)
+    expect(buyShopSpell(upgraded, 0).valid).toBe(false)
+    expect(getSpellSalePrice('fireball', upgraded)).toBe(3)
+
+    const saved = persistedGameStateSchema.parse(upgraded)
+    const resumed = { ...upgraded, ...saved, gold: 6 }
+    const bought = buyShopSpell(resumed, 0)
+    expect(bought.valid).toBe(true)
+    expect(bought.state.gold).toBe(0)
+    expect(sellBankSpell(bought.state, 0).state.gold).toBe(3)
   })
 
   it('buys unique offers once, permits bank duplicates, and sells by slot at half the configured price', () => {
@@ -191,20 +225,20 @@ describe('shop transactions', () => {
     state.spellSlots = ['heal', null, null, null]
     state.shop = { upgrades: [], spells: ['heal', 'fireball', 'rock'], upgradePurchased: false }
     const first = buyShopSpell(state, 0)
-    expect(first.state.gold).toBe(8)
+    expect(first.state.gold).toBe(13)
     expect(first.state.spellSlots).toEqual(['heal', 'heal', null, null])
     expect(buyShopSpell(first.state, 0).valid).toBe(false)
     const second = buyShopSpell(first.state, 1)
-    expect(second.state.gold).toBe(5)
+    expect(second.state.gold).toBe(10)
     const third = buyShopSpell(second.state, 2)
     expect(third.state.spellSlots).toEqual(['heal', 'heal', 'fireball', 'rock'])
     expect(buyShopSpell(third.state, 2).valid).toBe(false)
     const sold = sellBankSpell(third.state, 2)
-    expect(sold.state.gold).toBe(5)
+    expect(sold.state.gold).toBe(10)
     expect(sold.state.spellSlots[2]).toBeNull()
     expect(sellBankSpell(sold.state, 2).valid).toBe(false)
     expect(sellBankSpell(leaveShop(sold.state).state, 0).valid).toBe(false)
-    expect(buyShopSpell({ ...state, gold: 7 }, 0).valid).toBe(false)
+    expect(buyShopSpell({ ...state, gold: 2 }, 0).valid).toBe(false)
     expect(buyShopSpell({ ...state, spellSlots: ['heal', 'heal', 'heal', 'heal'] }, 0).valid).toBe(false)
     expect(buyShopSpell({ ...state, config: { ...DEFAULT_GAME_CONFIG, availableSpells: ['rock'] } }, 0).valid).toBe(false)
   })

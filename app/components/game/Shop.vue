@@ -75,7 +75,7 @@
               <button
                 type="button"
                 class="game-shop-buy"
-                :disabled="!!error || !hasSpace || !availableSpells.includes(spellId) || state.gold < getSpellCost(spellId, state.config?.spellCostModifier)"
+                :disabled="!!error || !hasSpace || !availableSpells.includes(spellId) || state.gold < getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier)"
                 @click="emit('buy', index)"
                 @focus="inspectedSpell = spellId"
                 @pointerenter="inspectedSpell = spellId"
@@ -84,11 +84,11 @@
                 <strong><span class="sr-only">Buy </span>{{ SPELLS[spellId].name }}</strong>
                 <span class="game-shop-price game-shop-price--gold">
                   <img :src="spriteUrl('/sprites/ui/gold.png')" alt="">
-                  {{ getSpellCost(spellId, state.config?.spellCostModifier) }} gold
+                  {{ getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier) }} gold
                 </span>
                 <span v-if="!availableSpells.includes(spellId)" class="game-shop-reason">Unavailable</span>
                 <span v-else-if="!hasSpace" class="game-shop-reason">Bank full</span>
-                <span v-else-if="state.gold < getSpellCost(spellId, state.config?.spellCostModifier)" class="game-shop-reason">Not enough gold</span>
+                <span v-else-if="state.gold < getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier)" class="game-shop-reason">Not enough gold</span>
               </button>
             </template>
             <span v-else class="game-shop-sold"><span>Sold</span></span>

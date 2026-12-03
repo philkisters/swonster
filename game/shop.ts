@@ -76,7 +76,7 @@ export function buyShopSpell(state: GameState, offer: number): ShopResult {
   const slot = state.spellSlots.indexOf(null)
   if (!shop || state.gameOver || !Number.isInteger(offer) || !spellId || slot < 0
     || !(state.config ?? DEFAULT_GAME_CONFIG).availableSpells.includes(spellId)) return { state, valid: false }
-  const cost = getSpellCost(spellId, state.config?.spellCostModifier)
+  const cost = getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier)
   if (state.gold < cost) return { state, valid: false }
   return {
     valid: true,
@@ -89,8 +89,8 @@ export function buyShopSpell(state: GameState, offer: number): ShopResult {
   }
 }
 
-export function getSpellSalePrice(spellId: SpellId, state: Pick<GameState, 'config'>): number {
-  return Math.floor(getSpellCost(spellId, state.config?.spellCostModifier) / 2)
+export function getSpellSalePrice(spellId: SpellId, state: Pick<GameState, 'config' | 'spellUpgrades'>): number {
+  return Math.floor(getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier) / 2)
 }
 
 export function sellBankSpell(state: GameState, slot: number): ShopResult {

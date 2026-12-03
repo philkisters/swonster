@@ -7,7 +7,7 @@ import {
 } from './config'
 import { freezeMonster, isFrozen } from './freezing'
 import { createRock, isObstacle, ROCK_HITS } from './obstacles'
-import { getFreezeDamagePercent, getFreezeDuration, getHealPercent, getHealRange, getHealTargetCount, getSpellRange, getShieldDuration, getShieldReductionPercent, getSpellDamagePercent } from './spellUpgrades'
+import { getFreezeDamagePercent, getFreezeDuration, getHealPercent, getHealRange, getHealTargetCount, getSpellRange, getShieldDuration, getShieldReductionPercent, getSpellDamagePercent, SPELL_UPGRADE_DEFINITIONS, UPGRADE_IDS } from './spellUpgrades'
 import { isShielded, reduceShieldedDamage } from './shielding'
 import { getTargetCells, isValidSelection } from './targeting'
 import type { Target, TargetStep } from './targeting'
@@ -114,7 +114,7 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   fireballBarrage: {
     name: 'Fireball Barrage',
     description: upgrades => `Deals ${getSpellDamagePercent('fireballBarrage', upgrades)}% of maximum HP as damage to every monster, friend or foe, in a row or column with an enemy, rounded up.`,
-    cost: 20,
+    cost: 5,
     targets: [{ kind: 'enemyLine', prompt: 'Pick a row or column to bombard' }],
     cast: fireballBarrage
   },
@@ -176,7 +176,7 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   heal: {
     name: 'Heal',
     description: upgrades => `Restores ${getHealPercent(upgrades)}% of maximum HP, rounded up, to up to ${getHealTargetCount(upgrades)} wounded monster(s) of yours. Additional targets must be within range ${getHealRange(upgrades)} of the first, including diagonally.`,
-    cost: 15,
+    cost: 5,
     targets: upgrades => Array.from({ length: getHealTargetCount(upgrades) }, (_, index): TargetStep => ({
       kind: 'ownMonster',
       prompt: index === 0 ? 'Pick a wounded monster of yours' : 'Pick another wounded monster within range or cast',
@@ -244,8 +244,12 @@ export function getSpellTargets(spellId: SpellId, upgrades: Readonly<SpellUpgrad
   return typeof targets === 'function' ? targets(upgrades) : targets
 }
 
-export function getSpellCost(spellId: SpellId, modifier = 1): number {
-  return Math.round(SPELLS[spellId].cost * modifier)
+export function getSpellCost(spellId: SpellId, upgrades: Readonly<SpellUpgrades>, modifier = 1): number {
+  const upgradeCount = UPGRADE_IDS.reduce((count, id) => {
+    const upgrade = SPELL_UPGRADE_DEFINITIONS[id]
+    return count + (upgrade.spellId === spellId ? upgrade.level(upgrades) - 1 : 0)
+  }, 0)
+  return Math.round((SPELLS[spellId].cost + upgradeCount) * modifier)
 }
 
 /** Casts and consumes a banked spell without spending gold or using a turn. */
