@@ -16,6 +16,7 @@
           class="spell-card"
           :class="{
             'spell-card--active': shopSalePrices ? selectedSaleSlot === slot : targeting?.slot === slot,
+            'spell-card--sale-active': shopSalePrices && selectedSaleSlot === slot,
             'spell-card--unavailable': !shopSalePrices && card.status !== 'ready'
           }"
           :disabled="disabled"
@@ -38,6 +39,25 @@
           >
           <span class="spell-card-name">{{ card.spell.name }}</span>
         </button>
+        <div
+          v-if="card && shopSalePrices && selectedSaleSlot === slot && shopSalePrices[slot] != null"
+          class="spell-sale-overlay"
+          @pointerdown="resetSaleTimer"
+          @pointermove="resetSaleTimer"
+          @keydown="resetSaleTimer"
+          @focusin="resetSaleTimer"
+        >
+          <button
+            type="button"
+            class="spell-sale-button"
+            :disabled="disabled"
+            :aria-label="`Sell ${card.spell.name} in slot ${slot + 1} for ${shopSalePrices[slot]} gold`"
+            @click="sellSpell(slot)"
+          >
+            <span>Sell for {{ shopSalePrices[slot] }}</span>
+            <img :src="spriteUrl('/sprites/ui/gold.png')" alt="">
+          </button>
+        </div>
       </li>
     </ul>
 
@@ -62,16 +82,6 @@
               {{ shownCard.description }}
             </p>
           </div>
-          <button
-            v-if="shopSalePrices && selectedSaleSlot !== null && shopSalePrices[selectedSaleSlot] != null"
-            type="button"
-            class="spell-detail-confirm"
-            :disabled="disabled"
-            :aria-label="`Sell ${shownCard.spell.name} in slot ${selectedSaleSlot + 1} for ${shopSalePrices[selectedSaleSlot]} gold`"
-            @click="emit('sell', selectedSaleSlot)"
-          >
-            Sell · {{ shopSalePrices[selectedSaleSlot] }} gold
-          </button>
           <button
             v-if="targeting?.canConfirm"
             type="button"
@@ -125,6 +135,7 @@ import { getSpellSprite } from '~~/game/spells'
 import type { SpellCard, SpellTargeting } from '~/composables/useSpellCasting'
 
 const LONG_PRESS_MS = 400
+const SALE_OVERLAY_TIMEOUT_MS = 2000
 const STATUS_NOTES: Record<SpellCard['status'], string> = {
   'ready': 'Tap the card to cast it.',
   'no-target': 'No valid target on the board right now.'
@@ -147,10 +158,11 @@ const spriteUrl = useSpriteUrl()
 const inspectedSlot = ref<number | null>(null)
 const selectedSaleSlot = ref<number | null>(null)
 let pressTimer: ReturnType<typeof setTimeout> | undefined
+let saleTimer: ReturnType<typeof setTimeout> | undefined
 let longPressed = false
 
 const shownCard = computed(() => {
-  const slot = props.shopSalePrices ? selectedSaleSlot.value : props.targeting?.slot ?? inspectedSlot.value
+  const slot = props.shopSalePrices ? selectedSaleSlot.value ?? inspectedSlot.value : props.targeting?.slot ?? inspectedSlot.value
 
   return slot === null ? null : props.cards[slot] ?? null
 })
@@ -160,15 +172,40 @@ watch(() => props.targeting?.slot, (slot) => {
 })
 
 watch(() => !!props.shopSalePrices, () => {
-  selectedSaleSlot.value = null
+  closeSaleOverlay()
   inspectedSlot.value = null
 })
 
-watch(() => props.cards, (cards) => {
-  if (selectedSaleSlot.value !== null && !cards[selectedSaleSlot.value]) selectedSaleSlot.value = null
+watch(() => props.cards, (cards, previousCards) => {
+  const slot = selectedSaleSlot.value
+  if (slot !== null && cards[slot]?.spellId !== previousCards[slot]?.spellId) closeSaleOverlay()
 })
 
-onBeforeUnmount(() => clearTimeout(pressTimer))
+onBeforeUnmount(() => {
+  clearTimeout(pressTimer)
+  clearTimeout(saleTimer)
+})
+
+function closeSaleOverlay() {
+  clearTimeout(saleTimer)
+  selectedSaleSlot.value = null
+}
+
+function resetSaleTimer() {
+  clearTimeout(saleTimer)
+  saleTimer = setTimeout(closeSaleOverlay, SALE_OVERLAY_TIMEOUT_MS)
+}
+
+function selectSaleSlot(slot: number) {
+  if (props.shopSalePrices?.[slot] == null) return
+  selectedSaleSlot.value = slot
+  resetSaleTimer()
+}
+
+function sellSpell(slot: number) {
+  closeSaleOverlay()
+  emit('sell', slot)
+}
 
 function startPress(slot: number) {
   longPressed = false
@@ -176,10 +213,6 @@ function startPress(slot: number) {
   pressTimer = setTimeout(() => {
     longPressed = true
     inspectedSlot.value = slot
-    if (props.shopSalePrices) {
-      selectedSaleSlot.value = slot
-      return
-    }
   }, LONG_PRESS_MS)
 }
 
@@ -199,7 +232,7 @@ function onClick(slot: number, card: SpellCard) {
 
   inspectedSlot.value = slot
   if (props.shopSalePrices) {
-    selectedSaleSlot.value = slot
+    selectSaleSlot(slot)
     return
   }
   if (card.status === 'ready' || props.targeting?.slot === slot) emit('select', slot)
@@ -225,6 +258,7 @@ function onClick(slot: number, card: SpellCard) {
 }
 
 .spell-slot {
+  position: relative;
   height: clamp(5.25rem, 22cqi, 6.75rem);
   border: 1px dashed var(--ui-border-accented);
   border-radius: 0.9rem;
@@ -274,6 +308,54 @@ function onClick(slot: number, card: SpellCard) {
   border-color: var(--game-target);
   box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--game-target) 35%, transparent);
   translate: 0 -0.3rem;
+}
+
+.spell-card--sale-active {
+  translate: none;
+}
+
+.spell-sale-overlay {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  inset: -1px;
+  place-items: center;
+  padding: 0.2rem;
+  border-radius: inherit;
+  background: rgb(0 0 0 / 75%);
+}
+
+.spell-sale-button {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.4rem 0.25rem;
+  border: 1px solid var(--game-gold-text);
+  border-radius: 0.6rem;
+  background: var(--ui-bg);
+  color: var(--ui-text-highlighted);
+  font-size: clamp(0.58rem, 2.4cqi, 0.75rem);
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.spell-sale-button img {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.spell-sale-button:focus-visible {
+  outline: 2px solid var(--game-target);
+  outline-offset: 2px;
+}
+
+.spell-sale-button:disabled {
+  cursor: default;
 }
 
 .spell-card-sprite {
