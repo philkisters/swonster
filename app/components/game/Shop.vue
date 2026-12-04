@@ -2,11 +2,13 @@
   <section class="game-shop" aria-labelledby="shop-title">
     <header class="game-shop-heading">
       <div>
-        <p class="game-shop-eyebrow">A little magic for your journey</p>
         <h2 id="shop-title">The spell shop</h2>
         <p class="sr-only" aria-live="polite">Gold {{ state.gold }}, XP {{ state.xp }}</p>
       </div>
       <span class="game-shop-heading-mark" aria-hidden="true">✦</span>
+      <button ref="leaveButton" type="button" class="game-shop-leave" @click="emit('leave')">
+        {{ error ? 'Return to menu' : 'Leave shop' }}
+      </button>
     </header>
 
     <section class="game-shop-upgrade-section" aria-labelledby="shop-upgrades-title">
@@ -31,15 +33,21 @@
         >
           <img class="game-shop-upgrade-sprite" :src="spriteUrl(getSpellSprite(upgrade.spellId))" alt="">
           <span class="game-shop-upgrade-content">
-            <strong><span class="sr-only">Upgrade </span>{{ upgrade.name }}<span v-if="shop.purchasedUpgrade === upgrade.id" class="sr-only">, purchased</span></strong>
+            <span class="game-shop-upgrade-heading">
+              <strong><span class="sr-only">Upgrade </span>{{ upgrade.name }}<span v-if="shop.purchasedUpgrade === upgrade.id" class="sr-only">, purchased</span></strong>
+              <span v-if="upgrade.available && !shop.upgradePurchased" class="game-shop-price game-shop-price--xp">
+                <img :src="spriteUrl('/sprites/ui/xp.png')" alt="">
+                <span>{{ upgrade.price }}<span class="sr-only"> XP</span></span>
+              </span>
+            </span>
             <span class="game-shop-upgrade-values">
               {{ upgrade.current }}<template v-if="!shop.upgradePurchased"> <span aria-hidden="true">→</span><span class="sr-only"> to </span> <b>{{ upgrade.next }}</b></template>
             </span>
             <span v-if="!upgrade.available" class="game-shop-reason">Unavailable</span>
-            <span v-else-if="!shop.upgradePurchased" class="game-shop-price game-shop-price--xp">
-              <img :src="spriteUrl('/sprites/ui/xp.png')" alt="">
-              {{ upgrade.price }} XP<span v-if="state.xp < upgrade.price" class="game-shop-reason"> · Not enough XP</span>
-            </span>
+          </span>
+          <span v-if="!shop.upgradePurchased && state.xp < upgrade.price" class="game-shop-lock">
+            <span class="game-shop-lock-icon"><UIcon name="i-lucide-lock-keyhole" class="game-shop-lock-symbol" aria-hidden="true" /></span>
+            <span class="sr-only">Not enough XP</span>
           </span>
         </button>
       </div>
@@ -59,9 +67,8 @@
             <p>{{ getSpellDescription(inspectedSpell, state.spellUpgrades) }}</p>
           </template>
           <p v-else>Choose a spell's info button to learn more.</p>
-          <p v-if="!hasSpace" class="game-shop-detail-warning">Your bank is full. Sell a spell below to make room.</p>
         </aside>
-        <div class="game-shop-spells">
+        <div class="game-shop-spells" :class="{ 'game-shop-spells--full': !hasSpace }">
           <article v-for="(spellId, index) in shop.spells" :key="index" class="game-shop-spell">
             <template v-if="spellId">
               <button
@@ -80,28 +87,29 @@
                 @focus="inspectedSpell = spellId"
                 @pointerenter="inspectedSpell = spellId"
               >
-                <img class="game-shop-spell-sprite" :src="spriteUrl(getSpellSprite(spellId))" alt="">
-                <strong><span class="sr-only">Buy </span>{{ SPELLS[spellId].name }}</strong>
                 <span class="game-shop-price game-shop-price--gold">
                   <img :src="spriteUrl('/sprites/ui/gold.png')" alt="">
-                  {{ getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier) }} gold
+                  <span>{{ getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier) }}<span class="sr-only"> gold</span></span>
                 </span>
+                <img class="game-shop-spell-sprite" :src="spriteUrl(getSpellSprite(spellId))" alt="">
+                <strong><span class="sr-only">Buy </span>{{ SPELLS[spellId].name }}</strong>
                 <span v-if="!availableSpells.includes(spellId)" class="game-shop-reason">Unavailable</span>
-                <span v-else-if="!hasSpace" class="game-shop-reason">Bank full</span>
-                <span v-else-if="state.gold < getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier)" class="game-shop-reason">Not enough gold</span>
+                <span v-else-if="!hasSpace" class="sr-only">Bank full</span>
+                <span v-if="state.gold < getSpellCost(spellId, state.spellUpgrades, state.config?.spellCostModifier)" class="game-shop-lock">
+                  <span class="game-shop-lock-icon"><UIcon name="i-lucide-lock-keyhole" class="game-shop-lock-symbol" aria-hidden="true" /></span>
+                  <span class="sr-only">Not enough gold</span>
+                </span>
               </button>
             </template>
             <span v-else class="game-shop-sold"><span>Sold</span></span>
           </article>
+          <p v-if="!hasSpace" class="game-shop-bank-warning" role="status">
+            <span>Your bank is full. Sell a spell below to make room.</span>
+          </p>
         </div>
       </div>
       <p v-if="!shop.spells.length" class="game-shop-note">No spells available.</p>
     </section>
-    <footer class="game-shop-footer">
-      <button ref="leaveButton" type="button" class="game-shop-leave" @click="emit('leave')">
-        {{ error ? 'Return to menu' : 'Leave shop' }}
-      </button>
-    </footer>
   </section>
 </template>
 
@@ -175,7 +183,7 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0.2rem 0.35rem;
+  padding: 0 0.2rem 0.15rem;
   border-bottom: 1px solid #a4774280;
 }
 
@@ -247,6 +255,7 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
 
 .game-shop-upgrade,
 .game-shop-buy {
+  position: relative;
   min-width: 0;
   border: 1px solid #a57a4c;
   border-radius: 0.65rem;
@@ -321,9 +330,10 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
 }
 
 .game-shop-upgrade {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.1rem 0.25rem;
   padding: 0.35rem;
   text-align: left;
 }
@@ -342,6 +352,18 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
   gap: 0.1rem;
   font-size: clamp(0.6rem, 2.25cqi, 0.75rem);
   line-height: 1.15;
+}
+
+.game-shop-upgrade-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.game-shop-upgrade-heading strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .game-shop-upgrade-values {
@@ -371,13 +393,59 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
 }
 
 .game-shop-price--xp {
+  max-width: 50%;
+  flex-shrink: 0;
   color: #c9c4ff;
+  font-size: clamp(0.6rem, 2.25cqi, 0.75rem);
+}
+
+.game-shop-price--xp,
+.game-shop-price--gold {
+  flex-wrap: nowrap;
+  align-self: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.game-shop-price--gold {
+  max-width: calc(100% - 1.3rem);
+}
+
+.game-shop-price--xp img,
+.game-shop-price--gold img {
+  flex: 0 0 auto;
 }
 
 .game-shop-reason {
   color: #f3c9b5;
   font-size: 0.62rem;
   font-weight: 700;
+}
+
+.game-shop-lock {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: #17151b99;
+  pointer-events: none;
+  inset: 0;
+}
+
+.game-shop-lock-icon {
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border: 1px solid #d9b477;
+  border-radius: 50%;
+  background: #493731;
+  color: #fff1d2;
+}
+
+.game-shop-lock-symbol {
+  width: 1.1rem;
+  height: 1.1rem;
 }
 
 .game-shop-lower {
@@ -412,10 +480,35 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
   font-size: 1.1em;
 }
 
-.game-shop-detail-warning {
-  margin-top: auto !important;
-  color: #8a3325;
+.game-shop-spells {
+  position: relative;
+}
+
+.game-shop-spells--full {
+  min-height: 3rem;
+}
+
+.game-shop-bank-warning {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  padding: 0.4rem;
+  border-radius: 0.65rem;
+  background: #17151b99;
+  color: #fff1d2;
+  font-size: clamp(0.65rem, 2.35cqi, 0.8rem);
   font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+  inset: 0;
+}
+
+.game-shop-bank-warning span {
+  padding: 0.4rem;
+  border: 1px solid #d9b477;
+  border-radius: 0.5rem;
+  background: #493731;
 }
 
 .game-shop-spell {
@@ -430,7 +523,7 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
   min-height: 5rem;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: start;
   gap: 0.1rem;
   padding: 0.35rem 0.2rem;
   font-size: clamp(0.6rem, 2.25cqi, 0.75rem);
@@ -447,7 +540,7 @@ const upgrades = computed(() => props.shop.upgrades.map((id) => {
 
 .game-shop-info {
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   top: 0.15rem;
   right: 0.15rem;
   width: 1.3rem;
