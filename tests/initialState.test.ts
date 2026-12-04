@@ -8,7 +8,7 @@ describe('createInitialState', () => {
     const state = createInitialState()
     const startingMonsters = state.cells.filter((monster): monster is NonNullable<typeof monster> => monster !== null)
 
-    expect(state).toMatchObject({ width: 4, height: 4, turn: 0 })
+    expect(state).toMatchObject({ width: 4, height: 4, turn: 1 })
     expect(state.cells).toHaveLength(16)
     expect(startingMonsters).toHaveLength(2)
     expect(startingMonsters.filter(monster => monster.faction === 'player')).toHaveLength(1)

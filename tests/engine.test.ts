@@ -34,7 +34,7 @@ function createState(monsters: [number, Monster][]): GameState {
     width: 2,
     height: 1,
     cells,
-    turn: 0,
+    turn: 1,
     score: 0,
     gold: 0,
     xp: 0,
@@ -75,7 +75,7 @@ describe('game-over conditions', () => {
     expect(result).toMatchObject({
       valid: true,
       state: {
-        turn: 1,
+        turn: 2,
         gameOver: false
       }
     })
@@ -132,15 +132,16 @@ describe('game-over conditions', () => {
     expect(result.events.at(-1)).toEqual({ type: 'gameOver', reason: 'board-full' })
   })
 
-  it('opens the shop instead of requiring a free cell on a shop turn', () => {
+  it('ends the game if there is no room to spawn even when a shop is due', () => {
     const state = createState([
       [0, createMonster('player', 'player')],
       [1, createMonster('enemy', 'enemy')]
     ])
     state.xp = 20
     const result = executeTurn(state, 'right')
-    expect(result.state.gameOver).toBe(false)
-    expect(result.state.shop).toBeTruthy()
+    expect(result.state.gameOver).toBe(true)
+    expect(result.state.gameOverReason).toBe('board-full')
+    expect(result.state.shop).toBeFalsy()
     expect(result.state.spawnQueue).toBe(state.spawnQueue)
     expect(result.events.some(event => event.type === 'spawn')).toBe(false)
   })

@@ -87,6 +87,12 @@ makes spells free and 1 is the default.
 Older configurations without these fields retain the defaults. Sprite
 prefixes must correspond to deployed sprites.
 
+Shop visits occupy their own turns. `shopInterval` counts turns from one shop
+to the next and must be at least 2; configurations with an interval of 1 must
+be replaced before they can be used. This turn model also applies to existing
+configurations and resumed games, so scores from before and after the change
+may not be directly comparable.
+
 New standard rules use `enemySpawnCurve` to set `difficultyBuffer`,
 `maxActiveTiers`, `peakPosition`, and `maxTier` for the spawn balancer's
 per-turn enemy tier distribution. It uses `friendSpawnChance` as the friendly

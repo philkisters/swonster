@@ -75,7 +75,7 @@ export const gameConfigSchema = z.looseObject({
   // Previously published configurations can have slots for the two removed Super spells.
   spellSlotCount: z.number().int().min(1).max(SPELL_IDS.length + 2),
   spellRefillInterval: z.number().int().min(1).max(10000),
-  shopInterval: z.number().int().min(1).max(10000).default(15),
+  shopInterval: z.number().int().min(2).max(10000).default(15),
   availableSpells: availableSpellsSchema.default(() => [...SPELL_IDS]),
   spellCostModifier: z.number().min(0).max(100000).default(1),
   monsterTypes: monsterTypesSchema,

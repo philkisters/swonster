@@ -62,6 +62,7 @@ export interface GameState {
   height: number
   cells: (Monster | null)[]
   turn: number
+  turnModel?: 'active'
   score: number
   gold: number
   xp: number

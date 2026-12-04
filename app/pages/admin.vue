@@ -73,7 +73,7 @@
             <label for="config-rules">Rules JSON</label>
             <textarea id="config-rules" v-model="rulesJson" required rows="18" spellcheck="false" />
             <small><code>startingPlayerMonsterCount</code> and <code>startingEnemyMonsterCount</code> control the initial roster; set the enemy count to 0 for no starting enemies. Starting positions and types are selected deterministically from the run seed. Use <code>playerMonsterTypes</code> to control player monster types.</small>
-            <small>The first shop opens at 20 XP; <code>shopInterval</code> sets the valid turns between subsequent visits. <code>availableSpells</code> controls shop offers; an empty list disables spells. <code>spellCostModifier</code> multiplies purchase prices, rounded to the nearest gold.</small>
+            <small>The first shop opens after a move at 20 XP; <code>shopInterval</code> sets the turns between visits and must be at least 2. Shop turns have no move or spawn. <code>availableSpells</code> controls shop offers; an empty list disables spells. <code>spellCostModifier</code> multiplies purchase prices, rounded to the nearest gold.</small>
             <p v-if="publishError" class="admin-error" role="alert">{{ publishError }}</p>
             <p v-if="published" role="status">{{ published }}</p>
             <div class="admin-actions">

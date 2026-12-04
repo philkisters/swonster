@@ -11,11 +11,11 @@ import { nextSeed } from './rng'
 import { pickEnemyTier } from './spawn'
 import type { GameEvent, GameState, Monster, SpawnEntry, SpawnKind, TimelineEntry } from './types'
 
-export function getUpcomingTimeline(state: Pick<GameState, 'spawnQueue' | 'turn' | 'lastShopTurn' | 'config'>, limit: number): TimelineEntry[] {
+export function getUpcomingTimeline(state: Pick<GameState, 'spawnQueue' | 'turn' | 'lastShopTurn' | 'config'> & { shop?: GameState['shop'] | boolean }, limit: number): TimelineEntry[] {
   const items: TimelineEntry[] = []
   const interval = (state.config ?? DEFAULT_GAME_CONFIG).shopInterval ?? SHOP_INTERVAL
   let nextShopTurn = state.lastShopTurn == null ? null : state.lastShopTurn + interval
-  let queueIndex = 0
+  let queueIndex = state.shop ? 0 : 1
   for (let turn = state.turn + 1; items.length < limit; turn++) {
     if (nextShopTurn !== null && turn >= nextShopTurn) {
       items.push({ kind: 'shop' })

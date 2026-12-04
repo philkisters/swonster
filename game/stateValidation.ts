@@ -42,6 +42,7 @@ export const persistedGameStateSchema = z.object({
   height: z.number().int().positive(),
   cells: z.array(monsterSchema.nullable()),
   turn: z.number().int().nonnegative(),
+  turnModel: z.literal('active').optional(),
   score: z.number(),
   gold: z.number(),
   xp: z.number(),

@@ -42,6 +42,9 @@
           :turn="state.turn"
           :config="state.config"
           :last-shop-turn="state.lastShopTurn"
+          :shop="!!state.shop"
+          :game-over="state.gameOver"
+          :game-over-reason="state.gameOverReason"
         />
 
         <div class="game-board-wrapper">
@@ -50,6 +53,7 @@
             :state="state"
             :attack-animations="attackAnimations"
             :merge-animations="mergeAnimations"
+            :spawn-animation-id="spawnAnimationId"
             :targeting="levelTargeting ?? targeting"
             :spell-effect="spellEffect"
             :health-popups="healthPopups"
@@ -179,6 +183,7 @@ const {
   spawnHistory,
   attackAnimations,
   mergeAnimations,
+  spawnAnimationId,
   spellEffect,
   healthPopups,
   isAnimating,

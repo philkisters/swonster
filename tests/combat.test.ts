@@ -30,7 +30,7 @@ function createState(width: number, height: number, monsters: [number, Monster][
     cells[index] = monster
   }
 
-  return { width, height, cells, turn: 0, score: 0, gold: 0, xp: 0, spellUpgrades: {}, enemyTierUnlockTurn: null, gameOver: false, ...spawnState, ...createSpellSlots() }
+  return { width, height, cells, turn: 1, score: 0, gold: 0, xp: 0, spellUpgrades: {}, enemyTierUnlockTurn: null, gameOver: false, ...spawnState, ...createSpellSlots() }
 }
 
 describe('executeTurn combat', () => {
@@ -55,7 +55,7 @@ describe('executeTurn combat', () => {
       targetId: 'enemy',
       damage: 2
     })
-    expect(result.state.turn).toBe(1)
+    expect(result.state.turn).toBe(2)
   })
 
   it('resolves all active attacks before removing deaths', () => {
@@ -168,7 +168,7 @@ describe('executeTurn combat', () => {
 
     expect(result.valid).toBe(true)
     expect(result.state).toMatchObject({
-      turn: 1,
+      turn: 2,
       score: 5,
       gold: 1,
       xp: 2

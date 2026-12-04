@@ -70,7 +70,7 @@
 import { getMonsterDefinition, getMonsterHeadSprite, isMonsterSpriteMirrored } from '~~/game/config'
 import { getUpcomingTimeline } from '~~/game/spawning'
 import type { GameConfig } from '~~/game/config'
-import type { SpawnEntry, TimelineEntry } from '~~/game/types'
+import type { GameOverReason, SpawnEntry, TimelineEntry } from '~~/game/types'
 
 const SLOT_SCALES = [1.4, 1.0, 0.9, 0.8, 0.68, 0.56, 0.46, 0.36]
 const CURVE_DEPTH = 0.02
@@ -84,6 +84,9 @@ const props = defineProps<{
   turn: number
   config?: GameConfig
   lastShopTurn?: number | null
+  shop?: boolean
+  gameOver?: boolean
+  gameOverReason?: GameOverReason
 }>()
 const { app } = useRuntimeConfig()
 
@@ -113,11 +116,18 @@ const slots = computed(() => {
     spawnQueue: [...props.queue],
     turn: props.turn,
     config: props.config,
-    lastShopTurn: props.lastShopTurn
-  }, RENDERED_DISTANCE + 1)
+    lastShopTurn: props.lastShopTurn,
+    shop: props.shop
+  }, RENDERED_DISTANCE)
 
   for (let offset = -RENDERED_DISTANCE; offset <= RENDERED_DISTANCE; offset++) {
-    const spawn = offset < 0 ? props.history[current + offset] : upcoming[offset]
+    const spawn = offset < 0
+      ? props.history[current + offset + (props.gameOver && props.gameOverReason !== 'board-full' ? -1 : 0)]
+      : offset === 0
+        ? props.gameOver
+          ? props.gameOverReason === 'board-full' ? undefined : props.history.at(-1)
+          : props.shop ? { kind: 'shop' as const } : props.queue[0]
+        : props.gameOver ? undefined : upcoming[offset - 1]
     if (!spawn) continue
 
     const distance = Math.abs(offset)

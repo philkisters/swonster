@@ -54,7 +54,7 @@ describe('deterministic spawn timeline', () => {
     const spawned = result.state.cells.filter(monster => monster?.id.startsWith('spawn-'))
 
     expect(result.valid).toBe(true)
-    expect(result.state.turn).toBe(1)
+    expect(result.state.turn).toBe(2)
     expect(spawned).toHaveLength(1)
     expect(spawned[0]).toMatchObject({
       id: 'spawn-1',
@@ -139,8 +139,8 @@ describe('deterministic spawn timeline', () => {
 
     const result = executeTurn(state, 'left')
 
-    expect(result.state.enemyTierUnlockTurn).toBe(21)
-    expect(result.stateAfterMovement?.enemyTierUnlockTurn).toBe(21)
+    expect(result.state.enemyTierUnlockTurn).toBe(20)
+    expect(result.stateAfterMovement?.enemyTierUnlockTurn).toBe(20)
     expect(result.state.cells.some(item => item?.faction === 'player' && item.tier === 3)).toBe(false)
     expect(result.state.spawnQueue.slice(0, -1)).toEqual(state.spawnQueue.slice(1))
 
@@ -317,6 +317,10 @@ describe('deterministic spawn timeline', () => {
     const withShopsRefill = spawnNextMonster(withShops)
     expect(withShopsRefill.spawnQueue.at(-1)).toEqual(nextSpawnEntry(
       nextSeed(withShops.rngSeed), 0, withShops.config, 145
+    ).entry)
+    const frequentShops = { ...withShops, config: { ...config, shopInterval: 2 } }
+    expect(spawnNextMonster(frequentShops).spawnQueue.at(-1)).toEqual(nextSpawnEntry(
+      nextSeed(frequentShops.rngSeed), 0, frequentShops.config, 160
     ).entry)
   })
 

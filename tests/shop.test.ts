@@ -16,7 +16,7 @@ function inShop(state = createInitialState(42)): GameState {
 
 describe('shop visits', () => {
   it('starts with an empty four-slot bank and opens after reaching 20 XP on a valid turn', () => {
-    const config = { ...DEFAULT_GAME_CONFIG, shopInterval: 1, spellRefillInterval: 1 }
+    const config = { ...DEFAULT_GAME_CONFIG, shopInterval: 2, spellRefillInterval: 1 }
     const state = createInitialState(42, config)
     expect(state.spellSlots).toEqual([null, null, null, null])
     state.xp = 20
@@ -81,7 +81,7 @@ describe('shop visits', () => {
     expect(leaveShop(legacy).state.lastShopTurn).toBe(7)
   })
 
-  it('replaces the spawn when combat reaches 20 XP, or on the next turn after a spell does', () => {
+  it('opens a separate shop turn after spawning when combat or a spell reaches 20 XP', () => {
     const initial = createInitialState(42)
     const player = initial.cells.find(monster => monster?.faction === 'player')!
     const enemy = initial.cells.find(monster => monster?.faction === 'enemy')!
@@ -94,9 +94,13 @@ describe('shop visits', () => {
     expect(combat.valid).toBe(true)
     expect(combat.state).toMatchObject({ xp: 20, turn: 8, lastShopTurn: 8 })
     expect(combat.state.shop).not.toBeNull()
-    expect(combat.events.some(event => event.type === 'spawn')).toBe(false)
-    expect(combat.state.spawnQueue).toEqual(state.spawnQueue)
-    expect(combat.state.rngSeed).toBe(state.rngSeed)
+    expect(combat.events.some(event => event.type === 'spawn')).toBe(true)
+    expect(combat.state.spawnQueue.slice(0, -1)).toEqual(state.spawnQueue.slice(1))
+    expect(combat.state.rngSeed).not.toBe(state.rngSeed)
+    const left = leaveShop(combat.state).state
+    expect(left).toMatchObject({ turn: 9, shop: null, lastShopTurn: 8 })
+    expect(left.cells).toEqual(combat.state.cells)
+    expect(left.spawnQueue).toEqual(combat.state.spawnQueue)
 
     const spell = castSpell({ ...state, spellSlots: ['fireball', null, null, null] }, 0, [{ shape: 'cell', index: 1 }])
     expect(spell.valid).toBe(true)
@@ -106,28 +110,43 @@ describe('shop visits', () => {
     expect(next.valid).toBe(true)
     expect(next.state).toMatchObject({ turn: 8, lastShopTurn: 8 })
     expect(next.state.shop).not.toBeNull()
-    expect(next.events.some(event => event.type === 'spawn')).toBe(false)
+    expect(next.events.some(event => event.type === 'spawn')).toBe(true)
   })
 
   it('shows scheduled shop turns without consuming queued monsters', () => {
     const state = createInitialState(42, { ...DEFAULT_GAME_CONFIG, shopInterval: 3 })
-    expect(getUpcomingTimeline(state, 4)).toEqual(state.spawnQueue.slice(0, 4))
-    const scheduled = { ...state, turn: 7, lastShopTurn: 7 }
+    expect(getUpcomingTimeline(state, 4)).toEqual(state.spawnQueue.slice(1, 5))
+    const scheduled = { ...state, turn: 8, lastShopTurn: 7 }
     expect(getUpcomingTimeline(scheduled, 7)).toEqual([
-      state.spawnQueue[0], state.spawnQueue[1], { kind: 'shop' },
-      state.spawnQueue[2], state.spawnQueue[3], { kind: 'shop' }, state.spawnQueue[4]
+      state.spawnQueue[1], { kind: 'shop' }, state.spawnQueue[2],
+      state.spawnQueue[3], { kind: 'shop' }, state.spawnQueue[4], state.spawnQueue[5]
     ])
     const due = executeTurn({ ...scheduled, turn: 9 }, 'left')
     expect(due.state.shop).not.toBeNull()
-    expect(due.events.some(event => event.type === 'spawn')).toBe(false)
-    expect(due.state.spawnQueue).toEqual(state.spawnQueue)
+    expect(due.state.turn).toBe(10)
+    expect(due.events.some(event => event.type === 'spawn')).toBe(true)
+    expect(due.state.spawnQueue.slice(0, -1)).toEqual(state.spawnQueue.slice(1))
     expect(getUpcomingTimeline(due.state, 3)).toEqual([
-      state.spawnQueue[0], state.spawnQueue[1], { kind: 'shop' }
+      state.spawnQueue[1], state.spawnQueue[2], { kind: 'shop' }
     ])
-    expect(getUpcomingTimeline({ ...scheduled, config: { ...state.config!, shopInterval: 1 } }, 3))
-      .toEqual([{ kind: 'shop' }, { kind: 'shop' }, { kind: 'shop' }])
+    expect(getUpcomingTimeline({ ...due.state, config: { ...state.config!, shopInterval: 2 } }, 3))
+      .toEqual([state.spawnQueue[1], { kind: 'shop' }, state.spawnQueue[2]])
     expect(spawnHistorySchema.parse([state.spawnQueue[0], { kind: 'shop' }]))
       .toEqual([state.spawnQueue[0], { kind: 'shop' }])
+  })
+
+  it('allows one normal move between shops at the minimum interval', () => {
+    const config = { ...DEFAULT_GAME_CONFIG, shopInterval: 2 }
+    const opened = openScheduledShop({ ...createInitialState(42, config), turn: 7, xp: 20 })
+    const left = leaveShop(opened).state
+    expect(left.turn).toBe(8)
+    expect(left.shop).toBeNull()
+
+    const move = executeTurn(left, 'left')
+    expect(move.valid).toBe(true)
+    expect(move.events.filter(event => event.type === 'spawn')).toHaveLength(1)
+    expect(move.state).toMatchObject({ turn: 9, lastShopTurn: 9 })
+    expect(move.state.shop).not.toBeNull()
   })
 })
 

@@ -204,7 +204,7 @@ describe('game tracking', () => {
     firebase.batchUpdate.mockClear()
     tracking.record(
       { type: 'move', direction: 'left' },
-      { ...state, turn: 1, score: 12 },
+      { ...state, turn: 2, score: 12 },
       history,
     )
     tracking.record(
@@ -214,7 +214,7 @@ describe('game tracking', () => {
         spellId: 'heal',
         targets: [{ shape: 'cell', index: 2 }],
       },
-      { ...state, turn: 1, score: 9, gameOver: true },
+      { ...state, turn: 2, score: 9, gameOver: true },
       history,
     )
     await tracking.end()
@@ -234,7 +234,7 @@ describe('game tracking', () => {
     ])
     expect(firebase.batchUpdate.mock.calls[1][1]).toMatchObject({
       username: 'anonymous-swonster#abcde',
-      turn: 1,
+      turn: 2,
       score: 9,
       highScore: 12,
       status: 'game-over',
@@ -338,7 +338,7 @@ describe('game tracking', () => {
     const upgraded = buyUpgrade(opened, upgrade).state
     tracking.record({ type: 'shop-upgrade', upgradeId: upgrade }, upgraded, history)
     const bought = buyShopSpell(upgraded, 0).state
-    tracking.record({ type: 'shop-buy', offer: 0 }, bought, history)
+    tracking.record({ type: 'shop-buy', offer: 0, spellId: spell }, bought, history)
     await tracking.end()
 
     const resumed = useGameTracking()
@@ -350,13 +350,16 @@ describe('game tracking', () => {
     expect(saved?.state.shop?.spells[0]).toBeNull()
     expect(saved?.state.spellSlots[0]).toBe(spell)
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000002')).toMatchObject({
-      type: 'shop-upgrade', upgradeId: upgrade
+      type: 'shop-upgrade', upgradeId: upgrade, turn: 10
+    })
+    expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000003')).toMatchObject({
+      type: 'shop-buy', offer: 0, spellId: spell, turn: 10
     })
     const left = leaveShop(saved!.state).state
     resumed.record({ type: 'shop-leave' }, left, history)
     await resumed.end()
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000004'))
-      .toMatchObject({ type: 'shop-leave' })
+      .toMatchObject({ type: 'shop-leave', turn: 10 })
   })
 
   it('saves and restores shop entries in the timeline', async () => {
@@ -371,6 +374,33 @@ describe('game tracking', () => {
     await resumed.connect()
     const saved = await resumed.loadActiveGame()
     expect(saved?.history).toEqual(timeline)
+  })
+
+  it.each([false, true])('migrates a legacy save with shop open: %s', async (inShop) => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const path = 'players/abcde12345/games/new-game'
+    const legacy = inShop
+      ? openScheduledShop({ ...createInitialState(42), turn: 7, xp: 20 })
+      : { ...createInitialState(42), turn: 7 }
+    const { turnModel: _turnModel, ...oldState } = legacy
+    const oldHistory = inShop ? [...history, { kind: 'shop' as const }] : history
+    firebase.documents.set(path, { ...firebase.documents.get(path), state: oldState, spawnHistory: oldHistory })
+
+    const saved = await tracking.loadActiveGame()
+    expect(saved?.state.turn).toBe(inShop ? 7 : 8)
+    expect(saved?.state.turnModel).toBe('active')
+    expect(saved?.history).toEqual(history)
+    if (inShop) {
+      const left = leaveShop(saved!.state).state
+      expect(left.turn).toBe(8)
+      tracking.record({ type: 'shop-leave' }, left, [...saved!.history, { kind: 'shop' }])
+      await tracking.end()
+      const resumed = await tracking.loadActiveGame()
+      expect(resumed?.state.turn).toBe(8)
+      expect(resumed?.history.at(-1)).toEqual({ kind: 'shop' })
+    }
   })
 
   it('loads the latest archived config for an existing game', async () => {

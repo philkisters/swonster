@@ -33,13 +33,13 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
     && movement.cells[event.at]?.faction === 'player'
     && movement.cells[event.at]?.tier === config.enemyTierUnlockPlayerTier
   )
-  const turn = state.turn + 1
+  const turn = state.turn
   const stateAfterMovement: GameState = {
     ...state,
     cells: movement.cells,
     turn,
     score: state.score + movement.score,
-    enemyTierUnlockTurn: state.enemyTierUnlockTurn ?? (unlockedEnemyTiers ? state.turn + 1 : null)
+    enemyTierUnlockTurn: state.enemyTierUnlockTurn ?? (unlockedEnemyTiers ? turn : null)
   }
   const stateAfterActiveAttacks: GameState = {
     ...stateAfterMovement,
@@ -53,26 +53,6 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
     gold: state.gold + config.enemyDefeatReward.gold * rewards,
     xp: state.xp + config.enemyDefeatReward.xp * rewards
   }
-  const shopState = openScheduledShop(nextState)
-  if (shopState.shop) {
-    const noFriendlyMonsters = !shopState.cells.some(monster => monster?.faction === 'player')
-    return {
-      state: noFriendlyMonsters
-        ? { ...nextState, gameOver: true, gameOverReason: 'no-friendly-monsters' }
-        : shopState,
-      stateAfterMovement,
-      stateAfterActiveAttacks,
-      stateBeforeSpawn: nextState,
-      events: [
-        ...movement.events,
-        ...combat.events,
-        ...freeze.events,
-        ...(noFriendlyMonsters ? [{ type: 'gameOver' as const, reason: 'no-friendly-monsters' as const }] : [])
-      ],
-      valid: true
-    }
-  }
-
   if (nextState.cells.every(monster => monster !== null)) {
     return {
       state: {
@@ -95,10 +75,11 @@ export function executeTurn(state: GameState, direction: Direction): TurnResult 
     ...spawnState
   }
   const noFriendlyMonsters = !stateAfterSpawn.cells.some(monster => monster?.faction === 'player')
+  const finalState = noFriendlyMonsters
+    ? { ...stateAfterSpawn, gameOver: true, gameOverReason: 'no-friendly-monsters' as const }
+    : openScheduledShop({ ...stateAfterSpawn, turn: turn + 1 })
   return {
-    state: noFriendlyMonsters
-      ? { ...stateAfterSpawn, gameOver: true, gameOverReason: 'no-friendly-monsters' }
-      : stateAfterSpawn,
+    state: finalState,
     stateAfterMovement,
     stateAfterActiveAttacks,
     stateBeforeSpawn: nextState,

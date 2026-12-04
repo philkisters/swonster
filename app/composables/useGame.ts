@@ -37,6 +37,7 @@ interface PendingTurn {
   activeHealthChanges: HealthChange[]
   counterHealthChanges: HealthChange[]
   spawnedEntry: SpawnEntry | null
+  spawnedMonsterId: string | null
   timelineEntry: TimelineEntry | null
 }
 
@@ -44,7 +45,7 @@ export type GameAction
   = | { type: 'move', direction: Direction }
     | { type: 'spell', slot: number, spellId: SpellId, targets: Target[] }
     | { type: 'shop-upgrade', upgradeId: UpgradeId }
-    | { type: 'shop-buy', offer: number }
+    | { type: 'shop-buy', offer: number, spellId?: SpellId }
     | { type: 'shop-sell', slot: number }
     | { type: 'shop-leave' }
 
@@ -55,6 +56,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
   const spawnHistory = ref<TimelineEntry[]>(createSpawnHistory(state.value))
   const attackAnimations = ref<AttackAnimation[]>([])
   const mergeAnimations = ref<string[]>([])
+  const spawnAnimationId = ref<string | null>(null)
   const pendingTurn = ref<PendingTurn | null>(null)
   const animationPhase = ref<'merge' | 'merge-delay' | 'attack' | 'counter' | null>(null)
   const isAnimating = ref(false)
@@ -75,10 +77,12 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
       return
     }
 
-    const spawnedEntry = result.events.some(event => event.type === 'spawn')
+    spawnAnimationId.value = null
+    const spawnEvent = result.events.find(event => event.type === 'spawn')
+    const spawnedEntry = spawnEvent
       ? state.value.spawnQueue[0] ?? null
       : null
-    const timelineEntry: TimelineEntry | null = result.state.shop ? { kind: 'shop' } : spawnedEntry
+    const timelineEntry: TimelineEntry | null = spawnedEntry
     onAction?.(
       { type: 'move', direction },
       result.state,
@@ -111,6 +115,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
       ),
       counterHealthChanges: getHealthChanges(stateAfterActiveAttacks.cells, result.state.cells),
       spawnedEntry,
+      spawnedMonsterId: spawnEvent?.monsterId ?? null,
       timelineEntry
     }
     isAnimating.value = true
@@ -199,7 +204,16 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
         : action.type === 'shop-sell' ? sellBankSpell(current, action.slot)
           : leaveShop(current)
     if (!result.valid) return
-    onAction?.(action, result.state, spawnHistory.value.slice(-7))
+    if (action.type === 'shop-leave') {
+      spawnHistory.value = [...spawnHistory.value, { kind: 'shop' }]
+    }
+    if (action.type === 'shop-buy') {
+      const spellId = current.shop?.spells[action.offer]
+      if (!spellId) throw new Error('Missing spell for a successful shop purchase')
+      onAction?.({ ...action, spellId }, result.state, spawnHistory.value.slice(-7))
+    } else {
+      onAction?.(action, result.state, spawnHistory.value.slice(-7))
+    }
     state.value = result.state
   }
 
@@ -234,6 +248,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     spawnHistory.value = createSpawnHistory(state.value)
     attackAnimations.value = []
     mergeAnimations.value = []
+    spawnAnimationId.value = null
     pendingTurn.value = null
     animationPhase.value = null
     isAnimating.value = false
@@ -249,6 +264,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     spawnHistory.value = history
     attackAnimations.value = []
     mergeAnimations.value = []
+    spawnAnimationId.value = null
     pendingTurn.value = null
     animationPhase.value = null
     isAnimating.value = false
@@ -260,6 +276,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     const pending = pendingTurn.value
     if (!pending) return
 
+    spawnAnimationId.value = pending.spawnedMonsterId
     state.value = pending.finalState
     showHealthChanges(pending.counterHealthChanges)
     attackAnimations.value = []
@@ -283,6 +300,7 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
     spawnHistory: readonly(spawnHistory),
     attackAnimations: readonly(attackAnimations),
     mergeAnimations: readonly(mergeAnimations),
+    spawnAnimationId: readonly(spawnAnimationId),
     spellEffect: readonly(spellEffect),
     healthPopups: readonly(healthPopups),
     isAnimating: readonly(isAnimating),

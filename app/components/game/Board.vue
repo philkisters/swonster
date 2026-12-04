@@ -13,14 +13,14 @@
       v-for="(monster, index) in state.cells"
       :key="getAttackAnimation(monster)
         ? `${index}-${monster?.id}-${getAttackAnimation(monster)?.phase}-${state.turn}`
-        : monster?.id === `spawn-${state.turn}` || monster?.id.startsWith(`merge-${state.turn}-`)
+        : monster && (monster.id === spawnAnimationId || mergedMonsterIds.has(monster.id))
           ? `${index}-${monster.id}` : index"
       class="board-cell"
       :class="{
         'board-cell--player': monster?.faction === 'player',
         'board-cell--enemy': monster?.faction === 'enemy',
         'board-cell--obstacle': monster?.faction === 'neutral',
-        'board-cell--spawned': monster?.id === `spawn-${state.turn}`,
+        'board-cell--spawned': monster && monster.id === spawnAnimationId,
         'board-cell--merged': monster && mergedMonsterIds.has(monster.id),
         'board-cell--attacking': getAttackAnimation(monster) !== undefined,
         'board-cell--countering': getAttackAnimation(monster)?.phase === 'counter',
@@ -148,6 +148,7 @@ const props = defineProps<{
   state: BoardState
   attackAnimations: readonly AttackAnimation[]
   mergeAnimations: readonly string[]
+  spawnAnimationId?: string | null
   targeting?: Targeting | null
   spellEffect?: SpellEffect | null
   healthPopups?: readonly HealthPopup[]

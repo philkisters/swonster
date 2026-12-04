@@ -33,7 +33,7 @@ function createState(width: number, height: number, monsters: [number, Monster][
     cells[index] = monster
   }
 
-  return { width, height, cells, turn: 0, score: 0, gold: 0, xp: 0, spellUpgrades: {}, enemyTierUnlockTurn: null, gameOver: false, ...spawnState, ...createSpellSlots() }
+  return { width, height, cells, turn: 1, score: 0, gold: 0, xp: 0, spellUpgrades: {}, enemyTierUnlockTurn: null, gameOver: false, ...spawnState, ...createSpellSlots() }
 }
 
 describe('executeTurn movement and merging', () => {
@@ -56,7 +56,7 @@ describe('executeTurn movement and merging', () => {
       expect(result.state.cells[playerEnd]?.id).toBe('player')
       expect(result.state.cells[enemyEnd]?.id).toBe('enemy')
       expect(result.state.cells.filter(monster => monster && !monster.id.startsWith('spawn-'))).toHaveLength(2)
-      expect(result.state.turn).toBe(1)
+      expect(result.state.turn).toBe(2)
     }
   )
 

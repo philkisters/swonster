@@ -68,7 +68,7 @@ export function slideAndMerge(
       }
 
       if (!mergedAt.has(next) && canMerge(blocker, monster)) {
-        const result = mergeMonsters(blocker, monster, state.turn + 1, next, state.config)
+        const result = mergeMonsters(blocker, monster, state.turn, next, state.config)
         cells[next] = result.monster
         if (monster.faction === 'player') {
           mergeScore += getFriendlyMergeScore(monster.tier, state.config)

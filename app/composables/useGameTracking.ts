@@ -261,8 +261,16 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     }
     const config = await loadConfig(data.configId, true)
     const persistedState = persistedGameStateSchema.parse(data.state)
-    const state = gameStateSchema.parse({ ...persistedState, config: config.rules })
     const history = spawnHistorySchema.parse(data.spawnHistory)
+    if (!persistedState.turnModel) {
+      if (persistedState.shop && history.at(-1)?.kind === 'shop') history.pop()
+      persistedState.turn += persistedState.shop ? 0 : 1
+      if (persistedState.shop && persistedState.lastShopTurn === null) {
+        persistedState.lastShopTurn = persistedState.turn
+      }
+      persistedState.turnModel = 'active'
+    }
+    const state = gameStateSchema.parse({ ...persistedState, config: config.rules })
     if (state.gameOver || !Number.isSafeInteger(data.step) || data.step < 0
       || typeof data.highScore !== 'number' || !Number.isFinite(data.highScore)) {
       throw new Error('The saved game is invalid.')
@@ -308,7 +316,7 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
         username: savedUsername.value,
         startTime: Date.now(),
         endTime: null,
-        turn: 0,
+        turn: savedState.turn,
         score: 0,
         highScore: 0,
         status: 'active',
@@ -333,6 +341,9 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     const savedAction: GameAction = action.type === 'spell'
       ? { ...action, targets: action.targets.map(target => ({ ...target })) }
       : { ...action }
+    const actionTurn = action.type === 'shop-leave' || (action.type === 'move' && !state.gameOver)
+      ? state.turn - 1
+      : state.turn
     const sequence = ++current.step
     current.highScore = Math.max(current.highScore, state.score)
     const highScore = current.highScore
@@ -353,7 +364,7 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
           ...savedAction,
           sequence,
           time: Date.now(),
-          turn: savedState.turn,
+          turn: actionTurn,
           score: savedState.score,
         })
         transaction.update(current.reference, {

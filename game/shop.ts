@@ -108,5 +108,13 @@ export function sellBankSpell(state: GameState, slot: number): ShopResult {
 
 export function leaveShop(state: GameState): ShopResult {
   if (!state.shop || state.gameOver) return { state, valid: false }
-  return { state: { ...state, shop: null, lastShopTurn: state.lastShopTurn ?? state.turn }, valid: true }
+  return {
+    state: {
+      ...state,
+      shop: null,
+      lastShopTurn: state.lastShopTurn ?? state.turn,
+      turn: state.turn + 1
+    },
+    valid: true
+  }
 }

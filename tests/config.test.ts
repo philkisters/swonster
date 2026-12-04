@@ -26,6 +26,8 @@ describe('monster sprites', () => {
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, rngSeed: -1 })).toBe(false)
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, rngSeed: 0x100000000 })).toBe(false)
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, spellRefillInterval: 0 })).toBe(false)
+      expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, shopInterval: 1 })).toBe(false)
+      expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, shopInterval: 2 })).toBe(true)
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, boardWidth: 3 })).toBe(true)
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, boardHeight: 3 })).toBe(true)
       expect(isGameConfig({ ...DEFAULT_GAME_CONFIG, boardWidth: 2 })).toBe(false)
