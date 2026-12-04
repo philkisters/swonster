@@ -30,10 +30,19 @@
         {{ monster.frozenTurns }}
       </span>
     </template>
-    <span v-if="isShielded(monster)" class="monster-shield-turns" aria-hidden="true">
-      <UIcon name="lucide:shield" />
-      {{ monster.shieldTurns }}
-    </span>
+    <template v-if="isShielded(monster)">
+      <img
+        class="monster-frozen"
+        :src="withBaseURL('/sprites/effects/shield.png')"
+        alt=""
+        aria-hidden="true"
+        draggable="false"
+      />
+      <span class="monster-frozen-turns" aria-hidden="true">
+        <UIcon name="lucide:shield" />
+        {{ monster.shieldTurns }}
+      </span>
+    </template>
     <span class="monster-badge monster-badge--attack">
       <UIcon
         name="game-icons:swords-emblem"

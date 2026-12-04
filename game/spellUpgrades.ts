@@ -14,9 +14,9 @@ export const MAX_SHIELD_DURATION = 4
 export const MAX_SHIELD_REDUCTION_LEVEL = 4
 
 export const DAMAGE_UPGRADE_RULES: Record<DamageSpellId, { base: number, perLevel: number, maxLevel: number }> = {
-  fireball: { base: 20, perLevel: 10, maxLevel: 9 },
-  fireballBarrage: { base: 20, perLevel: 5, maxLevel: 12 },
-  backstab: { base: 25, perLevel: 25, maxLevel: 4 }
+  fireball: { base: 25, perLevel: 25, maxLevel: 4 },
+  fireballBarrage: { base: 25, perLevel: 25, maxLevel: 4 },
+  backstab: { base: 50, perLevel: 25, maxLevel: 6 }
 }
 
 export const UPGRADE_IDS = [

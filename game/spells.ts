@@ -154,7 +154,7 @@ export const SPELLS: Record<SpellId, SpellDefinition> = {
   fusion: {
     name: 'Fusion',
     description: 'Fuses two neighboring monsters of yours of the same level, including diagonally. The first pick sets the type.',
-    cost: 40,
+    cost: 5,
     targets: [
       { kind: 'ownMonster', prompt: 'Pick the monster that grows' },
       {
