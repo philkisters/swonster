@@ -360,6 +360,14 @@ const slots = computed(() => {
   line-height: 1.2;
 }
 
+.spawn-item,
+.spawn-tile,
+.spawn-tile::after,
+.spawn-level,
+.spawn-boss {
+  transition-delay: 0.2s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spawn-item,
   .spawn-tile,
