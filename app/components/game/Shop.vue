@@ -17,7 +17,6 @@
         <span>Choose one</span>
       </div>
       <p v-if="error" class="game-shop-message" role="alert">{{ error }}</p>
-      <p v-else-if="shop.upgradePurchased" class="game-shop-message game-shop-message--success" role="status">Upgrade purchased!</p>
       <div v-if="upgrades.length" class="game-shop-upgrades">
         <button
           v-for="upgrade in upgrades"
