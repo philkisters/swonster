@@ -36,6 +36,7 @@ describe('shop visits', () => {
       expect(inShop(state)).toEqual(first)
       expect(first.shop?.upgrades).toHaveLength(2)
       expect(new Set(first.shop?.upgrades).size).toBe(2)
+      expect(new Set(first.shop?.upgrades.map(id => SPELL_UPGRADE_DEFINITIONS[id].spellId)).size).toBe(2)
       expect(first.shop?.spells).toHaveLength(4)
       expect(new Set(first.shop?.spells).size).toBe(4)
     }
@@ -46,6 +47,70 @@ describe('shop visits', () => {
     expect(shop.spells).toEqual(['fireball'])
     expect(inShop(createInitialState(42, { ...DEFAULT_GAME_CONFIG, availableSpells: [] })).shop)
       .toEqual({ upgrades: [], spells: [], upgradePurchased: false })
+  })
+
+  it('uses different spell types for upgrades when possible, and falls back when only one remains', () => {
+    const config = { ...DEFAULT_GAME_CONFIG, availableSpells: ['fireball', 'heal'] as SpellId[] }
+    const state = createInitialState(42, config)
+    for (let seed = 0; seed < 100; seed++) {
+      const shop = inShop({ ...state, spellRngSeed: seed, spellOfferPurchases: { heal: 100 } }).shop!
+      expect(new Set(shop.upgrades.map(id => SPELL_UPGRADE_DEFINITIONS[id].spellId)))
+        .toEqual(new Set(['fireball', 'heal']))
+      expect(new Set(shop.spells)).toEqual(new Set(['fireball', 'heal']))
+    }
+
+    const onlyHeal = inShop({ ...state, spellUpgrades: { fireball: { damage: 4 } } }).shop!
+    expect(onlyHeal.upgrades).toHaveLength(2)
+    expect(new Set(onlyHeal.upgrades).size).toBe(2)
+    expect(onlyHeal.upgrades.every(id => SPELL_UPGRADE_DEFINITIONS[id].spellId === 'heal')).toBe(true)
+  })
+
+  it('weights spells equally regardless of upgrade count, then favors purchases in both draws', () => {
+    const config = { ...DEFAULT_GAME_CONFIG, availableSpells: ['fireball', 'heal'] as SpellId[] }
+    const base = inShop(createInitialState(42, config))
+    base.shop = { upgrades: ['fireball.damage'], spells: ['fireball'], upgradePurchased: false }
+    const upgraded = buyUpgrade(base, 'fireball.damage')
+    const bought = buyShopSpell(upgraded.state, 0)
+    expect(upgraded.valid).toBe(true)
+    expect(upgraded.state.spellOfferPurchases).toEqual({ fireball: 1 })
+    expect(bought.valid).toBe(true)
+    expect(bought.state.spellOfferPurchases).toEqual({ fireball: 2 })
+
+    const sample = (state: GameState) => {
+      let firstUpgrade = 0
+      let firstSpell = 0
+      const initial = { ...state, shop: null, lastShopTurn: null }
+      for (let i = 0; i < 4096; i++) {
+        const shop = inShop({ ...initial, spellRngSeed: Math.imul(i, 0x9e3779b9) >>> 0 }).shop!
+        if (SPELL_UPGRADE_DEFINITIONS[shop.upgrades[0]!].spellId === 'fireball') firstUpgrade++
+        if (shop.spells[0] === 'fireball') firstSpell++
+      }
+      return { firstUpgrade: firstUpgrade / 4096, firstSpell: firstSpell / 4096 }
+    }
+    const equal = sample(base)
+    expect(equal.firstUpgrade).toBeGreaterThan(0.47)
+    expect(equal.firstUpgrade).toBeLessThan(0.53)
+    expect(equal.firstSpell).toBeGreaterThan(0.47)
+    expect(equal.firstSpell).toBeLessThan(0.53)
+    for (const state of [upgraded.state, buyShopSpell(base, 0).state]) {
+      const singlePurchase = sample(state)
+      expect(singlePurchase.firstUpgrade).toBeGreaterThan(0.63)
+      expect(singlePurchase.firstUpgrade).toBeLessThan(0.70)
+      expect(singlePurchase.firstSpell).toBeGreaterThan(0.63)
+      expect(singlePurchase.firstSpell).toBeLessThan(0.70)
+    }
+    const focused = sample(bought.state)
+    expect(focused.firstUpgrade).toBeGreaterThan(0.72)
+    expect(focused.firstUpgrade).toBeLessThan(0.78)
+    expect(focused.firstSpell).toBeGreaterThan(0.72)
+    expect(focused.firstSpell).toBeLessThan(0.78)
+  })
+
+  it('does not increase purchase weights for rejected transactions', () => {
+    const state = inShop()
+    state.shop = { upgrades: ['fireball.damage'], spells: ['fireball'], upgradePurchased: false }
+    expect(buyUpgrade({ ...state, xp: 0 }, 'fireball.damage').state.spellOfferPurchases).toEqual({})
+    expect(buyShopSpell({ ...state, gold: 0 }, 0).state.spellOfferPurchases).toEqual({})
   })
 
   it('opens at 20 XP, then 15 valid turns after each visit regardless of XP', () => {
@@ -267,6 +332,9 @@ describe('shop transactions', () => {
     state.shop = { upgrades: ['heal.healing', 'freeze.damage'], spells: ['heal', 'rock'], upgradePurchased: false }
     const bought = buyShopSpell(buyUpgrade(state, 'heal.healing').state, 0).state
     const saved = persistedGameStateSchema.parse(bought)
+    expect(saved.spellOfferPurchases).toEqual({ heal: 2 })
+    const nextShop = { ...bought, shop: null, lastShopTurn: null }
+    expect(inShop({ ...nextShop, ...saved, shop: null, lastShopTurn: null })).toEqual(inShop(nextShop))
     expect(saved.shop).toEqual({ upgrades: state.shop.upgrades, spells: [null, 'rock'], upgradePurchased: true, purchasedUpgrade: 'heal.healing' })
     expect(buyUpgrade({ ...bought, ...saved }, 'freeze.damage').valid).toBe(false)
     expect(buyShopSpell({ ...bought, ...saved }, 0).valid).toBe(false)
@@ -282,5 +350,10 @@ describe('shop transactions', () => {
     expect(restored.spellSlots).toEqual(['heal', 'move', 'rock', 'freeze'])
     expect(persistedGameStateSchema.parse({ ...state, spellSlots: ['heal', null, 'move', null] }).spellSlots)
       .toEqual(['heal', null, 'move', null])
+
+    const { spellOfferPurchases: _spellOfferPurchases, ...legacyWeights } = bought
+    expect(persistedGameStateSchema.parse(legacyWeights).spellOfferPurchases).toEqual({})
+    expect(persistedGameStateSchema.safeParse({ ...bought, spellOfferPurchases: { heal: -1 } }).success).toBe(false)
+    expect(persistedGameStateSchema.safeParse({ ...bought, spellOfferPurchases: { invalid: 1 } }).success).toBe(false)
   })
 })

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { gameConfigSchema, persistedSpellIdSchema } from './configValidation'
+import { gameConfigSchema, persistedSpellIdSchema, spellIdSchema } from './configValidation'
 import { SPELL_SLOT_COUNT } from './config'
 import { DAMAGE_UPGRADE_RULES, FREEZE_DAMAGE_PER_LEVEL, MAX_FREEZE_DAMAGE_LEVEL, MAX_FREEZE_DURATION, MAX_HEAL_LEVEL, MAX_HEAL_RANGE, MAX_HEAL_TARGETS, MAX_MOVEMENT_SPELL_RANGE, MAX_SHIELD_DURATION, MAX_SHIELD_REDUCTION_LEVEL, UPGRADE_IDS } from './spellUpgrades'
 import type { DamageSpellId } from './spellUpgrades'
@@ -56,6 +56,7 @@ export const persistedGameStateSchema = z.object({
     return [...bank, ...Array<null>(SPELL_SLOT_COUNT - bank.length).fill(null)]
   }),
   spellRngSeed: z.number().int(),
+  spellOfferPurchases: z.partialRecord(spellIdSchema, z.number().int().nonnegative()).default({}),
   spellUpgrades: z.object({
     fireball: damageUpgradeSchema('fireball').optional(),
     fireballBarrage: damageUpgradeSchema('fireballBarrage').optional(),

@@ -77,6 +77,7 @@ export function createInitialState(seed?: number, config: GameConfig = DEFAULT_G
     gold: 0,
     xp: 0,
     spellUpgrades: {},
+    spellOfferPurchases: {},
     shop: null,
     lastShopTurn: null,
     enemyTierUnlockTurn: null,

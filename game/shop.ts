@@ -12,17 +12,58 @@ interface ShopResult {
 
 const FIRST_SHOP_XP = 20
 
-function drawOffers<T>(pool: readonly T[], count: number, seed: number): { offers: T[], seed: number } {
+function drawOffers<T>(
+  pool: readonly T[],
+  count: number,
+  seed: number,
+  weight: (offer: T) => number = () => 1
+): { offers: T[], seed: number } {
   const available = [...pool]
   const offers: T[] = []
   while (offers.length < count && available.length > 0) {
     seed = nextSeed(seed)
-    const index = Math.floor(seed / 0x100000000 * available.length)
+    const totalWeight = available.reduce((total, offer) => total + weight(offer), 0)
+    let remaining = seed / 0x100000000 * totalWeight
+    const index = available.findIndex((offer) => {
+      remaining -= weight(offer)
+      return remaining < 0
+    })
+    if (index < 0) throw new Error('Could not draw a weighted shop offer')
     const [offer] = available.splice(index, 1)
     if (offer === undefined) throw new Error('Could not draw a shop offer')
     offers.push(offer)
   }
   return { offers, seed }
+}
+
+function drawUpgradeOffers(
+  eligible: readonly UpgradeId[],
+  count: number,
+  seed: number,
+  weight: (spellId: SpellId) => number
+): { offers: UpgradeId[], seed: number } {
+  const remaining = [...eligible]
+  const offers: UpgradeId[] = []
+  const selectedSpells = new Set<SpellId>()
+  while (offers.length < count && remaining.length > 0) {
+    const spells = [...new Set(remaining.map(id => SPELL_UPGRADE_DEFINITIONS[id].spellId))]
+    const differentSpells = spells.filter(id => !selectedSpells.has(id))
+    const spellDraw = drawOffers(differentSpells.length ? differentSpells : spells, 1, seed, weight)
+    const spellId = spellDraw.offers[0]
+    if (!spellId) throw new Error('Could not draw a spell for a shop upgrade')
+    const upgradeDraw = drawOffers(remaining.filter(id => SPELL_UPGRADE_DEFINITIONS[id].spellId === spellId), 1, spellDraw.seed)
+    const upgradeId = upgradeDraw.offers[0]
+    if (!upgradeId) throw new Error('Could not draw a shop upgrade')
+    offers.push(upgradeId)
+    selectedSpells.add(spellId)
+    remaining.splice(remaining.indexOf(upgradeId), 1)
+    seed = upgradeDraw.seed
+  }
+  return { offers, seed }
+}
+
+function recordSpellPurchase(state: GameState, spellId: SpellId): GameState['spellOfferPurchases'] {
+  return { ...state.spellOfferPurchases, [spellId]: (state.spellOfferPurchases?.[spellId] ?? 0) + 1 }
 }
 
 export function openScheduledShop(state: GameState): GameState {
@@ -38,8 +79,9 @@ export function openScheduledShop(state: GameState): GameState {
     return config.availableSpells.includes(upgrade.spellId)
       && upgrade.level(state.spellUpgrades) < upgrade.maxLevel
   })
-  const upgrades = drawOffers(eligible, 2, state.spellRngSeed)
-  const spells = drawOffers(config.availableSpells, 4, upgrades.seed)
+  const weight = (spellId: SpellId) => 1 + (state.spellOfferPurchases?.[spellId] ?? 0)
+  const upgrades = drawUpgradeOffers(eligible, 2, state.spellRngSeed, weight)
+  const spells = drawOffers(config.availableSpells, 4, upgrades.seed, weight)
   const shop: ShopState = { upgrades: upgrades.offers, spells: spells.offers, upgradePurchased: false }
   return { ...state, shop, lastShopTurn: state.turn, spellRngSeed: spells.seed }
 }
@@ -65,6 +107,7 @@ export function buyUpgrade(state: GameState, id: UpgradeId): ShopResult {
       ...state,
       xp: state.xp - price,
       spellUpgrades: upgrade.apply(state.spellUpgrades, level + 1),
+      spellOfferPurchases: recordSpellPurchase(state, upgrade.spellId),
       shop: { ...shop, upgradePurchased: true, purchasedUpgrade: id }
     }
   }
@@ -84,6 +127,7 @@ export function buyShopSpell(state: GameState, offer: number): ShopResult {
       ...state,
       gold: state.gold - cost,
       spellSlots: state.spellSlots.with(slot, spellId),
+      spellOfferPurchases: recordSpellPurchase(state, spellId),
       shop: { ...shop, spells: shop.spells.with(offer, null) }
     }
   }

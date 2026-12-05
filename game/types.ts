@@ -72,6 +72,7 @@ export interface GameState {
   spellSlots: (SpellId | null)[]
   spellRngSeed: number
   spellUpgrades: SpellUpgrades
+  spellOfferPurchases?: Partial<Record<SpellId, number>>
   shop?: ShopState | null
   lastShopTurn?: number | null
   gameOver: boolean

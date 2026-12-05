@@ -9,7 +9,7 @@ export const MAX_HEAL_TARGETS = 3
 export const MAX_HEAL_RANGE = 4
 export const MAX_FREEZE_DURATION = 4
 export const MAX_FREEZE_DAMAGE_LEVEL = 5
-export const FREEZE_DAMAGE_PER_LEVEL = 2.5
+export const FREEZE_DAMAGE_PER_LEVEL = 5
 export const MAX_SHIELD_DURATION = 4
 export const MAX_SHIELD_REDUCTION_LEVEL = 4
 
