@@ -64,6 +64,9 @@
       >
         High Scores
       </button>
+      <button type="button" class="game-menu-button-secondary" :disabled="loading" @click="router.push('/challenges')">
+        Challenges
+      </button>
     </template>
     <template v-if="!ready && error !== ''">
       <button type="button" @click="connectAndLoad">

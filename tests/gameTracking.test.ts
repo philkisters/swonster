@@ -54,6 +54,7 @@ vi.mock('firebase/firestore', () => ({
   orderBy: (...values: unknown[]) => ({ type: 'orderBy', values }),
   limit: (value: number) => ({ type: 'limit', value }),
   deleteField: () => ({ type: 'deleteField' }),
+  serverTimestamp: () => ({ type: 'serverTimestamp' }),
   runTransaction: async (_database: unknown, callback: (transaction: unknown) => Promise<void>) => {
     const writes: Array<() => void> = []
     const snapshot = (ref: { path: string }) => ({
@@ -118,6 +119,103 @@ beforeEach(() => {
 describe('game tracking', () => {
   const config = { id: 'daily-1', name: 'Daily', rules: DEFAULT_GAME_CONFIG }
   const history = [{ kind: 'friend' as const, typeId: 'dragon', tier: 1 }]
+  it('restores a saved challenge game with its challenge reference', async () => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const path = 'players/abcde12345/games/new-game'
+    firebase.documents.set(path, { ...firebase.documents.get(path), challengeId: 'ABCD1234' })
+    await expect(tracking.loadActiveGame()).resolves.toMatchObject({
+      challengeId: 'ABCD1234', state: createInitialState(42), history,
+    })
+  })
+
+  it('saves a finished challenge score atomically with the game', async () => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const game = 'players/abcde12345/games/new-game'
+    const participant = 'challenges/ABCD1234/participants/abcde12345'
+    firebase.documents.set(game, { ...firebase.documents.get(game), challengeId: 'ABCD1234' })
+    firebase.documents.set('challenges/ABCD1234', { configId: config.id, closed: false, challengeEpoch: 0 })
+    firebase.documents.set(participant, { username: 'Player', attempts: 1, highScore: 10, turn: 2 })
+    tracking.record({ type: 'move', direction: 'up' }, {
+      ...createInitialState(42), gameOver: true, score: 30,
+    }, history)
+    await tracking.end()
+    expect(firebase.documents.get(game)).toMatchObject({ status: 'game-over', highScore: 30, challengeResultChecked: true })
+    expect(tracking.challengeResultExcluded.value).toBe(false)
+    expect(tracking.challengeNewHighScore.value).toBe(true)
+    expect(firebase.documents.get(participant)).toMatchObject({
+      highScore: 30, lastGameId: 'new-game', bestAt: { type: 'serverTimestamp' },
+    })
+    await tracking.begin(42, config, createInitialState(42), history)
+    expect(tracking.challengeNewHighScore.value).toBe(false)
+  })
+
+  it.each([
+    [null, 0, true],
+    [30, 30, false],
+    [40, 30, false],
+  ])('reports a personal best only when score %s is improved by %s', async (previousBest, score, isNewBest) => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const game = 'players/abcde12345/games/new-game'
+    firebase.documents.set(game, { ...firebase.documents.get(game), challengeId: 'ABCD1234' })
+    firebase.documents.set('challenges/ABCD1234', { configId: config.id, closed: false })
+    firebase.documents.set('challenges/ABCD1234/participants/abcde12345', {
+      username: 'Player', attempts: 1, highScore: previousBest, turn: 2,
+    })
+    tracking.record({ type: 'move', direction: 'up' }, {
+      ...createInitialState(42), gameOver: true, score,
+    }, history)
+    await tracking.end()
+    expect(tracking.challengeNewHighScore.value).toBe(isNewBest)
+  })
+
+  it('does not report a personal best when saving fails', async () => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const game = 'players/abcde12345/games/new-game'
+    firebase.documents.set(game, { ...firebase.documents.get(game), challengeId: 'ABCD1234' })
+    firebase.documents.set('challenges/ABCD1234', { configId: config.id, closed: false })
+    firebase.documents.set('challenges/ABCD1234/participants/abcde12345', {
+      username: 'Player', attempts: 1, highScore: 10, turn: 2,
+    })
+    firebase.commit.mockRejectedValueOnce(new Error('Save failed'))
+    tracking.record({ type: 'move', direction: 'up' }, {
+      ...createInitialState(42), gameOver: true, score: 30,
+    }, history)
+    await expect(tracking.end()).rejects.toThrow('Could not save the game.')
+    expect(tracking.challengeNewHighScore.value).toBe(false)
+  })
+
+  it.each([
+    ['closed', { closed: true }, {}],
+    ['archived', {}, { archived: true }],
+    ['restored after archiving', { challengeEpoch: 0 }, { challengeEpoch: 2 }],
+  ])('does not change challenge results after it is %s', async (_label, challenge, configChanges) => {
+    const tracking = useGameTracking()
+    await tracking.connect()
+    await tracking.begin(42, config, createInitialState(42), history)
+    const game = 'players/abcde12345/games/new-game'
+    const participant = 'challenges/ABCD1234/participants/abcde12345'
+    firebase.documents.set(game, { ...firebase.documents.get(game), challengeId: 'ABCD1234' })
+    firebase.documents.set('challenges/ABCD1234', { configId: config.id, ...challenge })
+    firebase.documents.set('configs/daily-1', { name: 'Daily', rules: DEFAULT_GAME_CONFIG, ...configChanges })
+    firebase.documents.set(participant, { username: 'Player', attempts: 1, highScore: 10, turn: 2 })
+    tracking.record({ type: 'move', direction: 'up' }, {
+      ...createInitialState(42), gameOver: true, score: 30,
+    }, history)
+    await tracking.end()
+    expect(firebase.documents.get(game)).toMatchObject({ status: 'game-over', challengeResultChecked: true })
+    expect(firebase.documents.get(participant)?.highScore).toBe(10)
+    expect(tracking.challengeResultExcluded.value).toBe(true)
+    expect(tracking.challengeNewHighScore.value).toBe(false)
+  })
+
   it('loads published configurations and stores only the selected config ID with each game', async () => {
     const tracking = useGameTracking()
     await tracking.connect()

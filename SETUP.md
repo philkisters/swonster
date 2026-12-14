@@ -45,6 +45,27 @@ resume the last saved state. These client-reported scores and actions are not
 cheat-proof and must not be used as a trusted leaderboard. Firestore usage
 incurs reads and writes for each recorded action.
 
+### Player challenges
+
+Deploy both Firestore rules and Cloud Functions before using challenges:
+`npx firebase-tools deploy --project YOUR_PROJECT_ID --only firestore,functions`.
+The callable functions reserve attempts, create saved games, and close challenges.
+Finishing a challenge game updates the saved game and best score atomically.
+The creator can close a challenge; archiving its mode also closes it permanently.
+Only attempts completed before closure count, and ties go to the earliest
+completed best score. For older tied scores without completion times, player
+IDs provide a deterministic tiebreaker. Existing archived challenges are
+finalized when viewed or when their mode is restored. Deploy the app, rules,
+and functions together: older clients cannot finish challenge games using the
+new rules and need to reload the updated app.
+Cloud Functions and Eventarc require the Firebase Blaze plan. Challenge scores
+are still client-reported, like ordinary highscores, and are not cheat-proof.
+Anonymous player identities and attempt counts are tied to the browser's
+Firebase account; clearing its data or changing accounts loses access to them.
+Starting a different game abandons the current attempt. Existing attempts can
+still be resumed after closure, but their final scores will not affect the
+challenge; archived modes show the usual resume warning.
+
 ### Game configurations
 
 Deploy `firestore.rules` and `firestore.indexes.json` before using configurations

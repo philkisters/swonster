@@ -14,6 +14,7 @@ import {
   orderBy,
   query,
   runTransaction,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -63,6 +64,7 @@ export interface SavedGame {
   history: TimelineEntry[]
   config: AvailableConfig
   usesArchivedConfig: boolean
+  challengeId?: string
 }
 
 /**
@@ -78,6 +80,8 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
   const error = ref('')
   const saveError = ref('')
   const pendingWrites = ref(0)
+  const challengeResultExcluded = ref(false)
+  const challengeNewHighScore = ref(false)
   let database: Firestore | undefined
   let playerId: string | undefined
   let session: Session | undefined
@@ -276,11 +280,14 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
       throw new Error('The saved game is invalid.')
     }
     session = { reference, step: data.step, highScore: data.highScore, ended: false }
+    challengeResultExcluded.value = false
+    challengeNewHighScore.value = false
     return {
       state,
       history,
       config,
       usesArchivedConfig: config.archived === true,
+      ...(typeof data.challengeId === 'string' ? { challengeId: data.challengeId } : {}),
     }
   }
 
@@ -329,13 +336,16 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
       transaction.update(player, { activeGameId: reference.id })
     })
     session = { reference, step: 0, highScore: 0, ended: false }
+    challengeResultExcluded.value = false
+    challengeNewHighScore.value = false
   }
 
   function record(action: GameAction, state: GameState, history: TimelineEntry[]) {
     if (!saveGames || !database || !playerId || !session || session.ended || writeFailure) return
     const firestore = database
+    const uid = playerId
     const current = session
-    const player = doc(firestore, 'players', playerId)
+    const player = doc(firestore, 'players', uid)
     const savedState = persistedGameStateSchema.parse(state)
     const savedHistory = spawnHistorySchema.parse(history.slice(-7))
     const savedAction: GameAction = action.type === 'spell'
@@ -351,7 +361,11 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     pendingWrites.value++
     writeQueue = writeQueue.then(async () => {
       if (writeFailure) return
+      let excluded = false
+      let newHighScore = false
       await runTransaction(firestore, async (transaction) => {
+        excluded = false
+        newHighScore = false
         const [profile, game] = await Promise.all([
           transaction.get(player),
           transaction.get(current.reference),
@@ -359,6 +373,37 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
         if (profile.data()?.activeGameId !== current.reference.id || !game.exists()
           || game.data().status !== 'active' || game.data().step !== sequence - 1) {
           throw new Error('This game was changed in another session.')
+        }
+        const challengeId: unknown = game.data().challengeId
+        let scoreUpdate: { reference: DocumentReference, data: Record<string, unknown> } | undefined
+        if (savedState.gameOver && typeof challengeId === 'string') {
+          const challengeRef = doc(firestore, 'challenges', challengeId)
+          const participantRef = doc(challengeRef, 'participants', uid)
+          const [challenge, participant, config] = await Promise.all([
+            transaction.get(challengeRef),
+            transaction.get(participantRef),
+            transaction.get(doc(firestore, 'configs', game.data().configId)),
+          ])
+          if (!challenge.exists() || !participant.exists() || !config.exists()) {
+            throw new Error('Challenge data is missing.')
+          }
+          const challengeData = challenge.data()
+          const best: unknown = participant.data().highScore
+          if (!(best === null || (typeof best === 'number' && Number.isFinite(best)))) {
+            throw new Error('Invalid challenge score.')
+          }
+          excluded = challengeData.closed === true || config.data().archived === true
+            || (challengeData.challengeEpoch ?? 0) !== (config.data().challengeEpoch ?? 0)
+          if (!excluded && (best === null || highScore > best)) {
+            newHighScore = true
+            scoreUpdate = {
+              reference: participantRef,
+              data: {
+                username: savedUsername.value, highScore, turn: savedState.turn,
+                bestAt: serverTimestamp(), lastGameId: current.reference.id,
+              },
+            }
+          }
         }
         transaction.set(doc(current.reference, 'steps', String(sequence).padStart(10, '0')), {
           ...savedAction,
@@ -378,9 +423,15 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
           config: deleteField(),
           configName: deleteField(),
           ...(savedState.gameOver ? { endTime: Date.now(), status: 'game-over' } : {}),
+          ...(savedState.gameOver && typeof challengeId === 'string' ? { challengeResultChecked: true } : {}),
         })
+        if (scoreUpdate) transaction.update(scoreUpdate.reference, scoreUpdate.data)
         if (savedState.gameOver) transaction.update(player, { activeGameId: null })
       })
+      if (savedState.gameOver) {
+        challengeResultExcluded.value = excluded
+        challengeNewHighScore.value = newHighScore
+      }
     }).catch((cause: unknown) => {
       writeFailure = cause
       console.error('A game save failed.', cause)
@@ -402,6 +453,8 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     loading,
     error: computed(() => saveError.value || error.value),
     pendingWrites,
+    challengeResultExcluded,
+    challengeNewHighScore,
     connect,
     saveUsername,
     loadHistory,
@@ -411,5 +464,6 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
     begin,
     record,
     end,
+    finishedGameId: () => session?.ended ? session.reference.id : undefined,
   }
 }

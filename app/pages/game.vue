@@ -57,7 +57,7 @@
             :targeting="levelTargeting ?? targeting"
             :spell-effect="spellEffect"
             :health-popups="healthPopups"
-            :inert="!!state.shop"
+            :inert="!!state.shop || state.gameOver"
             @pick="pickOnBoard"
             @spell-effect-done="finishSpellEffect"
             @health-popup-done="finishHealthPopup"
@@ -79,33 +79,73 @@
           <section
             v-if="state.gameOver"
             class="game-over-overlay"
-            role="status"
-            aria-live="polite"
+            :aria-labelledby="showChallengeForm ? 'challenge-create-title' : 'game-over-title'"
           >
-            <h2>Game over</h2>
-            <p>
-              {{ state.gameOverReason === 'no-friendly-monsters'
-                ? 'No friendly monsters remain.'
-                : 'There is no room for the next monster.' }}
-            </p>
-            <div class="game-over-score">
-              <span>Score</span>
-              <strong>{{ state.score }}</strong>
-            </div>
-            <button
-              type="button"
-              class="game-over-restart"
-              @click="restartGame"
-            >
-              New game
-            </button>
-            <button
-              type="button"
-              class="game-over-menu"
-              @click="returnToMenu"
-            >
-              Go to Main Menu
-            </button>
+            <template v-if="!showChallengeForm">
+              <h2 id="game-over-title">Game over</h2>
+              <p>
+                {{ state.gameOverReason === 'no-friendly-monsters'
+                  ? 'No friendly monsters remain.'
+                  : 'There is no room for the next monster.' }}
+              </p>
+              <div class="game-over-score">
+                <span>Score</span>
+                <strong>{{ state.score }}</strong>
+              </div>
+              <p v-if="challengeResultExcluded" role="status">This challenge was closed before you finished, so this score does not count towards it.</p>
+              <template v-if="challengeId">
+                <p v-if="challengeNewHighScore" class="game-over-personal-best" role="status">New challenge high score!</p>
+                <p v-if="challengeResultsLoading" role="status">Loading challenge results...</p>
+                <p v-else-if="challengeResult" class="game-over-placement">
+                  Challenge placement: <strong>{{ challengePlacement === null ? 'Not ranked' : `#${challengePlacement}` }}</strong>
+                </p>
+                <p v-if="challengeResultsError" role="alert">{{ challengeResultsError }}</p>
+                <button v-if="challengeResultsError && !cheatsEnabled" type="button" class="game-over-menu" @click="loadChallengeResults">Retry loading results</button>
+                <button v-if="canRetryChallenge" type="button" class="game-over-restart" :disabled="retryingChallenge" @click="retryChallenge">
+                  {{ retryingChallenge ? 'Starting...' : 'Retry Challenge' }}
+                </button>
+                <button type="button" class="game-over-menu" :disabled="retryingChallenge" @click="returnToMenu">Main Menu</button>
+                <button type="button" class="game-over-menu" :disabled="retryingChallenge" @click="openChallenge">Go to Challenge</button>
+              </template>
+              <template v-else>
+                <button v-if="canCreateChallenge" type="button" class="game-over-restart" @click="showChallengeForm = true">
+                  Create Challenge
+                </button>
+                <button type="button" class="game-over-restart" @click="restartGame">
+                  New Game
+                </button>
+                <button type="button" class="game-over-menu" @click="returnToMenu">
+                  Go to Main Menu
+                </button>
+              </template>
+              <p v-if="challengeError" role="alert">{{ challengeError }}</p>
+            </template>
+            <form v-else class="game-challenge-create" @submit.prevent="createChallenge">
+              <h2 id="challenge-create-title">Create Challenge</h2>
+              <label for="challenge-name">Challenge name</label>
+              <input id="challenge-name" v-model="challengeName" type="text" maxlength="60" required placeholder="Name your challenge" :disabled="creatingChallenge || !!createdChallenge">
+              <label for="challenge-attempts">
+                Attempts per player: <output for="challenge-attempts">{{ challengeAttempts === 0 ? 'Unlimited' : challengeAttempts }}</output>
+              </label>
+              <input
+                id="challenge-attempts"
+                v-model.number="challengeAttempts"
+                type="range"
+                min="0"
+                max="5"
+                step="1"
+                :aria-valuetext="challengeAttempts === 0 ? 'Unlimited' : `${challengeAttempts} attempts`"
+                :disabled="creatingChallenge || !!createdChallenge"
+              >
+              <div class="game-challenge-range-labels" aria-hidden="true"><span>Unlimited</span><span>5</span></div>
+              <p v-if="challengeError" role="alert">{{ challengeError }}</p>
+              <div class="game-challenge-actions">
+                <button type="button" class="game-over-menu" :disabled="creatingChallenge" @click="cancelChallengeCreation">Cancel</button>
+                <button type="submit" class="game-over-restart" :disabled="creatingChallenge">
+                  {{ createdChallenge ? 'Open challenge' : creatingChallenge ? 'Creating...' : 'Create Challenge' }}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
         <GameSpellBar
@@ -170,13 +210,42 @@ let pendingResume: { state: GameState, history: TimelineEntry[] } | undefined
 let selectedConfig: AvailableConfig | undefined
 const {
   error: trackingError,
+  challengeResultExcluded,
+  challengeNewHighScore,
   connect,
   begin,
   record,
   end,
   loadConfig,
   loadActiveGame,
+  finishedGameId,
 } = useGameTracking({ saveGames: !areCheatsEnabled() })
+const challenges = useChallenges()
+const challengeId = ref('')
+type ChallengeResult = Awaited<ReturnType<typeof challenges.load>>
+const challengeResult = ref<ChallengeResult | null>(null)
+const challengeResultsLoading = ref(false)
+const challengeResultsError = ref('')
+const retryingChallenge = ref(false)
+let challengeResultsRequest = 0
+const showChallengeForm = ref(false)
+const challengeName = ref('')
+const challengeAttempts = ref(0)
+const creatingChallenge = ref(false)
+const createdChallenge = ref('')
+const challengeError = ref('')
+const canCreateChallenge = computed(() => route.query.offline !== '1' && !cheatsEnabled)
+const challengePlayer = computed(() => challengeResult.value?.participants.find(player => player.id === challenges.playerId()))
+const challengePlacement = computed(() => {
+  const index = challengeResult.value?.participants.filter(player => player.highScore !== null)
+    .findIndex(player => player.id === challenges.playerId()) ?? -1
+  return index < 0 ? null : index + 1
+})
+const canRetryChallenge = computed(() => {
+  const result = challengeResult.value
+  return !!result && !!challengePlayer.value && !result.challenge.closed
+    && (result.challenge.maxAttempts === null || challengePlayer.value.attempts < result.challenge.maxAttempts)
+})
 
 const {
   state,
@@ -229,6 +298,11 @@ watch(trackingError, (message) => {
   if (message) cancelSpell()
 })
 
+watch(() => state.value.gameOver, (gameOver) => {
+  if (gameOver && challengeId.value) void loadChallengeResults()
+})
+onBeforeUnmount(() => { challengeResultsRequest++ })
+
 watch(() => state.value.shop, (shop) => {
   if (shop) {
     cancelSpell()
@@ -274,12 +348,109 @@ async function restartGame() {
     cancelTargeting()
     const seed = restart()
     if (selectedConfig) await begin(seed, selectedConfig, state.value, spawnHistory.value)
+    challengeId.value = ''
+    showChallengeForm.value = false
+    createdChallenge.value = ''
+    challengeError.value = ''
   } catch (cause) {
     console.error('Could not start a new game.', cause)
     if (!(cause instanceof ArchivedConfigError)) gameReady.value = false
     configError.value = cause instanceof ArchivedConfigError
       ? cause.message
       : 'Could not start a new game. Return to the menu and try again.'
+  }
+}
+
+async function createChallenge() {
+  if (creatingChallenge.value) return
+  creatingChallenge.value = true
+  challengeError.value = ''
+  try {
+    if (!createdChallenge.value) {
+      await end()
+      const gameId = finishedGameId()
+      if (!gameId) throw new Error('The finished game has not been saved.')
+      createdChallenge.value = await challenges.create(gameId, challengeName.value, challengeAttempts.value === 0 ? null : challengeAttempts.value)
+    }
+    const navigationFailure = await router.push({ path: '/challenges', query: { code: createdChallenge.value } })
+    if (navigationFailure) throw navigationFailure
+  } catch (cause) {
+    console.error('Could not create challenge.', cause)
+    challengeError.value = createdChallenge.value
+      ? 'Challenge created, but its leaderboard could not be opened. Please try again.'
+      : cause instanceof Error ? cause.message : 'Could not create challenge. Please try again.'
+  } finally {
+    creatingChallenge.value = false
+  }
+}
+
+function cancelChallengeCreation() {
+  showChallengeForm.value = false
+  challengeError.value = ''
+}
+
+async function loadChallengeResults() {
+  const request = ++challengeResultsRequest
+  challengeResult.value = null
+  challengeResultsError.value = ''
+  if (cheatsEnabled) {
+    challengeResultsError.value = 'Challenge results cannot be saved while cheats are enabled.'
+    return
+  }
+  challengeResultsLoading.value = true
+  try {
+    await end()
+    const result = await challenges.load(challengeId.value)
+    if (!result.participants.some(player => player.id === challenges.playerId())) {
+      throw new Error('Your challenge entry could not be found.')
+    }
+    if (request === challengeResultsRequest) challengeResult.value = result
+  } catch (cause) {
+    console.error('Could not load challenge results.', cause)
+    if (request === challengeResultsRequest) {
+      challengeResultsError.value = 'Could not load your challenge results. Please try again.'
+    }
+  } finally {
+    if (request === challengeResultsRequest) challengeResultsLoading.value = false
+  }
+}
+
+async function retryChallenge() {
+  if (!canRetryChallenge.value || retryingChallenge.value) return
+  retryingChallenge.value = true
+  challengeError.value = ''
+  let started = false
+  try {
+    await end()
+    await challenges.start(challengeId.value)
+    started = true
+    const saved = await loadActiveGame()
+    if (!saved || saved.challengeId !== challengeId.value) {
+      throw new Error('The challenge attempt could not be loaded.')
+    }
+    if (saved.usesArchivedConfig) throw new ArchivedConfigError()
+    selectedConfig = saved.config
+    challengeResult.value = null
+    cancelTargeting()
+    restore(saved.state, saved.history)
+    showTutorial.value = false
+  } catch (cause) {
+    console.error('Could not retry the challenge.', cause)
+    challengeError.value = started
+      ? 'The attempt started, but could not be loaded. Go to the main menu to resume it.'
+      : cause instanceof Error ? cause.message : 'Could not retry the challenge. Please try again.'
+  } finally {
+    retryingChallenge.value = false
+  }
+}
+
+async function openChallenge() {
+  try {
+    await end()
+    await router.push({ path: '/challenges', query: { code: challengeId.value } })
+  } catch (cause) {
+    console.error('Could not save the challenge game.', cause)
+    challengeError.value = 'Could not save your score. Return to the menu and resume the last saved state.'
   }
 }
 
@@ -314,6 +485,7 @@ onMounted(async () => {
       const saved = await loadActiveGame()
       if (!saved) throw new Error('No active game is available.')
       selectedConfig = saved.config
+      challengeId.value = saved.challengeId ?? ''
       if (saved.usesArchivedConfig) {
         pendingResume = { state: saved.state, history: saved.history }
         archivedResume.value = true
@@ -349,6 +521,49 @@ useGameInput(moveWhenReady, cancelTargeting)
 .game-tracking-error {
   margin: 0;
   color: var(--game-damage-text);
+}
+
+.game-challenge-create {
+  display: grid;
+  gap: 0.35rem;
+  width: min(100%, 16rem);
+}
+
+.game-challenge-create h2 {
+  font-size: clamp(1.25rem, 5vw, 1.6rem);
+}
+
+.game-challenge-create input[type="text"] {
+  padding: 0.3rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.4rem;
+}
+
+.game-challenge-create input[type="range"] {
+  width: 100%;
+  accent-color: var(--game-accent-strong);
+}
+
+.game-challenge-range-labels {
+  display: flex;
+  justify-content: space-between;
+  color: var(--ui-text-muted);
+  font-size: 0.8rem;
+}
+
+.game-challenge-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem;
+}
+
+.game-challenge-actions button {
+  padding: 0.5rem;
+}
+
+.game-challenge-create button:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .game-config-warning {
@@ -403,12 +618,13 @@ useGameInput(moveWhenReady, cancelTargeting)
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 0.75rem;
   padding: 1.25rem;
   border-radius: 1.5rem;
   background: var(--ui-bg);
   inset: 0;
+  overflow-y: auto;
   text-align: center;
 }
 
@@ -439,6 +655,15 @@ useGameInput(moveWhenReady, cancelTargeting)
   font-size: clamp(2.5rem, 10vw, 4rem);
   letter-spacing: -0.04em;
   line-height: 1.1;
+}
+
+.game-over-overlay .game-over-personal-best {
+  color: var(--game-accent-text);
+  font-weight: 850;
+}
+
+.game-over-overlay .game-over-placement strong {
+  color: var(--ui-text-highlighted);
 }
 
 .game-over-card {

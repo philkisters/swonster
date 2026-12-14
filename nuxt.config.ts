@@ -23,7 +23,8 @@ export default defineNuxtConfig({
 
   routeRules: {
     '/': { prerender: true },
-    '/admin': { prerender: true }
+    '/admin': { prerender: true },
+    '/challenges': { prerender: true }
   },
 
   compatibilityDate: '2026-06-30',

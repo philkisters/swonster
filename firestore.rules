@@ -8,6 +8,27 @@ service cloud.firestore {
              && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
+    function challengeOpen(challenge, config) {
+      return challenge.get('closed', false) == false
+             && config.get('archived', false) == false
+             && challenge.get('challengeEpoch', 0) == config.get('challengeEpoch', 0);
+    }
+
+    function validChallengeFinish(playerId, gameId) {
+      let challengeId = resource.data.challengeId;
+      let challenge = get(/databases/$(database)/documents/challenges/$(challengeId)).data;
+      let config = get(/databases/$(database)/documents/configs/$(resource.data.configId)).data;
+      let participantPath = /databases/$(database)/documents/challenges/$(challengeId)/participants/$(playerId);
+      let previous = get(participantPath).data;
+      let next = getAfter(participantPath).data;
+      return request.resource.data.get('challengeResultChecked', false) == true
+             && (!challengeOpen(challenge, config)
+                 || (previous.highScore != null && request.resource.data.highScore <= previous.highScore)
+                 || (next.get('lastGameId', '') == gameId
+                     && next.highScore == request.resource.data.highScore
+                     && next.bestAt == request.time));
+    }
+
     match /configs/{configId} {
       allow read: if request.auth != null;
       allow write: if false;
@@ -17,10 +38,47 @@ service cloud.firestore {
       allow write: if request.auth != null && request.auth.uid == playerId;
       match /games/{gameId} {
         allow read: if isAdmin() || (request.auth != null && request.auth.uid == playerId);
-        allow write: if request.auth != null && request.auth.uid == playerId;
+        allow create: if request.auth != null && request.auth.uid == playerId
+                      && !('challengeId' in request.resource.data);
+        allow update: if request.auth != null && request.auth.uid == playerId
+                      && !request.resource.data.diff(resource.data).affectedKeys()
+                        .hasAny(['challengeId', 'initialSeed', 'configId'])
+                      && (!('challengeId' in resource.data)
+                          || (resource.data.status == 'active'
+                              && (request.resource.data.status != 'game-over'
+                                  || validChallengeFinish(playerId, gameId))));
+        allow delete: if request.auth != null && request.auth.uid == playerId;
         match /steps/{stepId} {
           allow read, write: if request.auth != null && request.auth.uid == playerId;
         }
+      }
+      match /challenges/{challengeId} {
+        allow read: if request.auth != null && request.auth.uid == playerId;
+        allow write: if false;
+      }
+    }
+
+    match /challenges/{challengeId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+      match /participants/{playerId} {
+        allow read: if request.auth != null;
+        allow update: if request.auth != null && request.auth.uid == playerId
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['username', 'highScore', 'turn', 'bestAt', 'lastGameId'])
+          && request.resource.data.lastGameId is string
+          && request.resource.data.bestAt == request.time
+          && (resource.data.highScore == null || request.resource.data.highScore > resource.data.highScore)
+          && challengeOpen(
+            get(/databases/$(database)/documents/challenges/$(challengeId)).data,
+            get(/databases/$(database)/documents/configs/$(get(/databases/$(database)/documents/challenges/$(challengeId)).data.configId)).data)
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.challengeId == challengeId
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.status == 'game-over'
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.challengeResultChecked == true
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.highScore == request.resource.data.highScore
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.turn == request.resource.data.turn
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.username == request.resource.data.username;
+        allow create, delete: if false;
       }
     }
 

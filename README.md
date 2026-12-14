@@ -32,6 +32,30 @@ Shield protects one friendly monster for one valid turn, upgradeable to four. It
 
 The run ends when no friendly monsters remain or there is no room left for the next spawn.
 
+## Challenges
+
+After a saved non-challenge game ends, choose **Create Challenge**, name it, and use the
+slider to select unlimited attempts or a limit of one to five per player.
+After a challenge attempt, the game-over screen shows your current placement
+and whether you set a new personal best. You can retry from there while the
+challenge is open and you have attempts remaining.
+The new leaderboard includes your finished game; use **Share challenge** to
+show its eight-character code and link.
+Alternatively, use **+** on the Challenges page to create a challenge from
+a name and text seed, choosing a game mode and attempt limit. This starts with
+no completed scores or attempts. The exact, case-sensitive seed text is hashed
+with SHA-256; its first 32 bits form the numeric game seed. The same text and
+game mode produce the same starting game.
+Everyone plays the same game mode and seed; the creator's finished game counts
+as their first attempt when a challenge is created from a game. Starting an attempt consumes it, even if abandoned,
+while resuming the same saved game does not. The Challenges page shows your
+own and participated challenges across all game modes, identifies the mode on
+each card, and ranks each player's best completed score.
+The creator can close a challenge permanently; archiving its game mode also
+closes it, even if the mode is later restored. Only games completed before
+closure count. The highest score wins, with ties decided by the earliest
+completed best score. Older tied scores without completion times use player IDs.
+
 ## Increasing pressure
 
 - Merge friendly monsters to build a stronger team.

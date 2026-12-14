@@ -42,35 +42,7 @@
         class="game-score-card"
         :class="{ 'game-score-card-incomplete': isIncomplete(game) }"
       >
-        <div class="game-score-result">
-          <div v-if="view === 'best-global'"  class="text-xl font-semibold">
-            {{ game.username ?? 'Unknown player' }}
-          </div>
-          <div class="game-score-score">
-            <img
-              :src="`${app.baseURL}sprites/ui/score.png`"
-              alt=""
-              width="128"
-              height="128"
-            >
-            <span>
-              <small>High score</small>
-              <strong>{{ game.highScore }}</strong>
-            </span>
-          </div>
-          <div class="game-score-turn">
-            <img
-              :src="`${app.baseURL}sprites/ui/turn.png`"
-              alt=""
-              width="128"
-              height="128"
-            >
-            <span>
-              <small>Turn</small>
-              <strong>{{ game.turn }}</strong>
-            </span>
-          </div>
-        </div>
+        <MenuScoreResult :username="view === 'best-global' ? (game.username ?? 'Unknown player') : undefined" :high-score="game.highScore" :turn="game.turn" />
         <div class="game-score-meta">
           <span>
             {{ isIncomplete(game) ? 'Started' : 'Finished' }}
@@ -96,7 +68,6 @@ const options: { value: HistoryOrder, label: string }[] = [
 
 const route = useRoute()
 const router = useRouter()
-const { app } = useRuntimeConfig()
 const { connect, loadHistory, loadConfigs, ready, error } = useGameTracking()
 const configs = ref<AvailableConfig[]>([])
 const configsLoading = ref(true)
@@ -281,52 +252,6 @@ onMounted(async () => {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--game-damage-text) 18%, transparent),
     0 0.5rem 1.5rem color-mix(in srgb, var(--ui-color-primary-950) 5%, transparent);
-}
-
-.game-score-result {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.25rem;
-}
-
-.game-score-score,
-.game-score-turn {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.game-score-score img,
-.game-score-turn img {
-  width: 2rem;
-  height: 2rem;
-  object-fit: contain;
-}
-
-.game-score-score span,
-.game-score-turn span {
-  display: grid;
-}
-
-.game-score-card small {
-  color: var(--ui-text-muted);
-  font-size: 0.65rem;
-  font-weight: 850;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.game-score-card strong {
-  color: var(--ui-text-highlighted);
-  font-size: 1.35rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.game-score-turn strong {
-  color: var(--game-turn-text);
-  text-align: right;
 }
 
 .game-score-meta {

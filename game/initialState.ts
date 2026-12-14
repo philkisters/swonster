@@ -3,7 +3,19 @@ import type { GameConfig } from './config'
 import { createSpawnQueue } from './spawning'
 import { createSpellSlots } from './spellSlots'
 import { chooseRunSeed, nextSeed } from './rng'
-import type { GameState, Monster } from './types'
+import type { GameState, Monster, SpawnEntry } from './types'
+
+export function createSpawnHistory(state: GameState): SpawnEntry[] {
+  const monsters = state.cells.flatMap(monster => monster ? [monster] : [])
+  return [
+    ...monsters.filter(monster => monster.faction === 'enemy'),
+    ...monsters.filter(monster => monster.faction === 'player')
+  ].map(monster => ({
+    kind: monster.isBoss ? 'boss' : monster.faction === 'player' ? 'friend' : 'enemy',
+    typeId: monster.typeId,
+    tier: monster.tier
+  }))
+}
 
 function createMonster(id: string, typeId: string, config: GameConfig): Monster {
   const stats = getMonsterStats(typeId, 1, config)

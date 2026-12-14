@@ -1,5 +1,5 @@
 import { onScopeDispose, readonly, ref } from 'vue'
-import { createInitialState } from '~~/game/initialState'
+import { createInitialState, createSpawnHistory } from '~~/game/initialState'
 import { executeTurn } from '~~/game/engine'
 import { getHealthChanges } from '~~/game/healthChanges'
 import { buyShopSpell, buyUpgrade, leaveShop, sellBankSpell } from '~~/game/shop'
@@ -322,19 +322,6 @@ export function useGame(onAction?: (action: GameAction, state: GameState, histor
  * Lists the monsters already on the board as if they had spawned on earlier turns,
  * enemies first, so the timeline has a past to show at the start of a game.
  */
-function createSpawnHistory(state: GameState): SpawnEntry[] {
-  const monsters = state.cells.flatMap(monster => monster ? [monster] : [])
-
-  return [
-    ...monsters.filter(monster => monster.faction === 'enemy'),
-    ...monsters.filter(monster => monster.faction === 'player')
-  ].map(monster => ({
-    kind: monster.isBoss ? 'boss' : monster.faction === 'player' ? 'friend' : 'enemy',
-    typeId: monster.typeId,
-    tier: monster.tier
-  }))
-}
-
 function createAttackAnimations(
   events: GameEvent[],
   type: 'attack' | 'counter',

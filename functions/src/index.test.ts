@@ -4,13 +4,22 @@ import { DEFAULT_GAME_CONFIG } from '../../game/config'
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
+  get: vi.fn(),
   doc: vi.fn(),
   onCall: vi.fn((_options: unknown, handler: (request: unknown) => Promise<unknown>) => handler)
 }))
 
 vi.mock('firebase-admin/app', () => ({ initializeApp: vi.fn() }))
 vi.mock('firebase-admin/firestore', () => ({
-  getFirestore: () => ({ collection: () => ({ doc: mocks.doc }) })
+  getFirestore: () => ({
+    collection: () => ({ doc: mocks.doc }),
+    runTransaction: async (callback: (transaction: unknown) => Promise<unknown>) => {
+      const updates: Promise<unknown>[] = []
+      const result = await callback({ get: mocks.get, update: (...args: unknown[]) => { updates.push(mocks.update(...args)) } })
+      await Promise.all(updates)
+      return result
+    },
+  })
 }))
 vi.mock('firebase-functions/v2/https', async (importOriginal) => ({
   ...await importOriginal<typeof import('firebase-functions/v2/https')>(),
@@ -27,6 +36,7 @@ const valid = { id: 'daily-1', name: 'Daily', rules: DEFAULT_GAME_CONFIG }
 beforeEach(() => {
   mocks.create.mockReset().mockResolvedValue(undefined)
   mocks.update.mockReset().mockResolvedValue(undefined)
+  mocks.get.mockReset().mockResolvedValue({ exists: true, data: () => ({ archived: false }) })
   mocks.doc.mockReset().mockReturnValue({ create: mocks.create, update: mocks.update })
 })
 
@@ -47,13 +57,25 @@ describe('admin config archiving', () => {
     await expect(archiveHandler({ auth: admin, data: { id: 'daily-1', archived: true } }))
       .resolves.toEqual({ id: 'daily-1', archived: true })
     expect(mocks.doc).toHaveBeenCalledWith('daily-1')
-    expect(mocks.update).toHaveBeenCalledWith({ archived: true })
+    expect(mocks.update).toHaveBeenCalledWith(expect.anything(), { archived: true, challengeEpoch: 1 })
     await expect(archiveHandler({ auth: admin, data: { id: 'daily-1', archived: false } }))
       .resolves.toEqual({ id: 'daily-1', archived: false })
-    expect(mocks.update).toHaveBeenLastCalledWith({ archived: false })
+    expect(mocks.update).toHaveBeenLastCalledWith(expect.anything(), { archived: false })
     mocks.update.mockRejectedValueOnce({ code: 5 })
     await expect(archiveHandler({ auth: admin, data: { id: 'missing', archived: true } }))
       .rejects.toMatchObject({ code: 'not-found' })
+  })
+
+  it('advances the challenge epoch on archive and restore, but not repeated requests', async () => {
+    mocks.get.mockResolvedValueOnce({ exists: true, data: () => ({ archived: false, challengeEpoch: 2 }) })
+    await archiveHandler({ auth: admin, data: { id: 'daily-1', archived: true } })
+    expect(mocks.update).toHaveBeenLastCalledWith(expect.anything(), { archived: true, challengeEpoch: 3 })
+    mocks.get.mockResolvedValueOnce({ exists: true, data: () => ({ archived: true, challengeEpoch: 3 }) })
+    await archiveHandler({ auth: admin, data: { id: 'daily-1', archived: false } })
+    expect(mocks.update).toHaveBeenLastCalledWith(expect.anything(), { archived: false, challengeEpoch: 4 })
+    mocks.get.mockResolvedValueOnce({ exists: true, data: () => ({ archived: false, challengeEpoch: 4 }) })
+    await archiveHandler({ auth: admin, data: { id: 'daily-1', archived: false } })
+    expect(mocks.update).toHaveBeenLastCalledWith(expect.anything(), { archived: false })
   })
 })
 
