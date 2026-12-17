@@ -136,9 +136,11 @@ describe('game tracking', () => {
     await tracking.begin(42, config, createInitialState(42), history)
     const game = 'players/abcde12345/games/new-game'
     const participant = 'challenges/ABCD1234/participants/abcde12345'
-    firebase.documents.set(game, { ...firebase.documents.get(game), challengeId: 'ABCD1234' })
+    firebase.documents.set(game, {
+      ...firebase.documents.get(game), challengeId: 'ABCD1234', challengeAttempt: 2,
+    })
     firebase.documents.set('challenges/ABCD1234', { configId: config.id, closed: false, challengeEpoch: 0 })
-    firebase.documents.set(participant, { username: 'Player', attempts: 1, highScore: 10, turn: 2 })
+    firebase.documents.set(participant, { username: 'Player', attempts: 2, highScore: 10, turn: 2 })
     tracking.record({ type: 'move', direction: 'up' }, {
       ...createInitialState(42), gameOver: true, score: 30,
     }, history)
@@ -147,7 +149,7 @@ describe('game tracking', () => {
     expect(tracking.challengeResultExcluded.value).toBe(false)
     expect(tracking.challengeNewHighScore.value).toBe(true)
     expect(firebase.documents.get(participant)).toMatchObject({
-      highScore: 30, lastGameId: 'new-game', bestAt: { type: 'serverTimestamp' },
+      highScore: 30, bestAttempt: 2, lastGameId: 'new-game', bestAt: { type: 'serverTimestamp' },
     })
     await tracking.begin(42, config, createInitialState(42), history)
     expect(tracking.challengeNewHighScore.value).toBe(false)

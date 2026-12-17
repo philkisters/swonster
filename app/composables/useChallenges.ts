@@ -2,7 +2,7 @@ import { getApps } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import { collection, doc, getDocFromServer, getDocsFromServer, getFirestore } from 'firebase/firestore'
 import { getFunctions, httpsCallable } from 'firebase/functions'
-import { challengeCompletionTime, rankChallengeScores } from '~~/game/challengeRanking'
+import { challengeCompletionTime, rankChallengeScores } from '../../game/challengeRanking'
 
 export interface Challenge {
   code: string
@@ -21,6 +21,15 @@ export interface ChallengeParticipant {
   highScore: number | null
   turn: number | null
   bestAt: number | null
+  bestAttempt: number | null
+  lastGameId: string | null
+  isRunning: boolean
+}
+
+interface ChallengeLeaderboard {
+  closed: boolean
+  participants: ChallengeParticipant[]
+  runningCount: number
 }
 
 export function useChallenges() {
@@ -54,14 +63,11 @@ export function useChallenges() {
     await call({ code })
   }
 
-  async function load(code: string): Promise<{ challenge: Challenge, participants: ChallengeParticipant[] }> {
-    const { db } = services()
+  async function load(code: string, retryOnChange = true): Promise<{ challenge: Challenge, participants: ChallengeParticipant[], runningCount: number }> {
+    const { db, functions } = services()
     if (!/^[A-Z0-9]{8}$/.test(code)) throw new Error('Enter an eight-character challenge code.')
     const reference = doc(db, 'challenges', code)
-    let [snapshot, entries] = await Promise.all([
-      getDocFromServer(reference),
-      getDocsFromServer(collection(reference, 'participants'))
-    ])
+    let snapshot = await getDocFromServer(reference)
     if (!snapshot.exists()) throw new Error('Challenge not found.')
     let data = snapshot.data()
     if (typeof data.name !== 'string' || typeof data.ownerId !== 'string' || typeof data.configId !== 'string'
@@ -78,31 +84,75 @@ export function useChallenges() {
     if (closed && data.closed !== true) {
       const call = httpsCallable<{ code: string }, { code: string }>(services().functions, 'finalizeArchivedChallenge')
       await call({ code })
-      ;[snapshot, entries] = await Promise.all([
-        getDocFromServer(reference),
-        getDocsFromServer(collection(reference, 'participants'))
-      ])
+      snapshot = await getDocFromServer(reference)
       if (!snapshot.exists()) throw new Error('Challenge no longer exists.')
       data = snapshot.data()
       closed = data.closed === true
       if (!closed) throw new Error('Could not finalize the archived challenge.')
     }
-    const participants = rankChallengeScores(entries.docs.map((entry) => {
-      const participant = entry.data()
-      if (typeof participant.username !== 'string' || !Number.isInteger(participant.attempts)
-        || !(participant.highScore === null || (typeof participant.highScore === 'number' && Number.isFinite(participant.highScore)))
-        || !(participant.turn === null || typeof participant.turn === 'number')) {
-        throw new Error('Invalid challenge participant data.')
+    let participants: ChallengeParticipant[]
+    let runningCount = 0
+    if (closed) {
+      const entries = await getDocsFromServer(collection(reference, 'participants'))
+      participants = rankChallengeScores(entries.docs.map((entry) => {
+        const participant = entry.data()
+        const bestAttempt: unknown = participant.bestAttempt
+        const lastGameId: unknown = participant.lastGameId
+        if (typeof participant.username !== 'string' || !Number.isInteger(participant.attempts)
+          || !(participant.highScore === null || (typeof participant.highScore === 'number' && Number.isFinite(participant.highScore)))
+          || !(bestAttempt === undefined || bestAttempt === null
+            || (typeof bestAttempt === 'number' && Number.isInteger(bestAttempt)
+              && bestAttempt >= 1 && bestAttempt <= participant.attempts))
+          || !(lastGameId === undefined || lastGameId === null
+            || (typeof lastGameId === 'string' && lastGameId.length > 0))
+          || !(participant.turn === null || typeof participant.turn === 'number')) {
+          throw new Error('Invalid challenge participant data.')
+        }
+        const bestAt = challengeCompletionTime(participant.bestAt)
+        return {
+          id: entry.id, username: participant.username, attempts: participant.attempts,
+          highScore: participant.highScore, turn: participant.turn, bestAt,
+          bestAttempt: bestAttempt ?? null, lastGameId: lastGameId ?? null, isRunning: false
+        }
+      }))
+    } else {
+      const call = httpsCallable<{ code: string }, ChallengeLeaderboard>(functions, 'getChallengeLeaderboard')
+      const leaderboard = (await call({ code })).data
+      if (leaderboard.closed) {
+        if (retryOnChange) return load(code, false)
+        throw new Error('The challenge changed while loading. Please refresh.')
       }
-      const bestAt = challengeCompletionTime(participant.bestAt)
-      return { id: entry.id, username: participant.username, attempts: participant.attempts, highScore: participant.highScore, turn: participant.turn, bestAt }
-    }))
+      participants = leaderboard.participants
+      if (participants.some(player => player.bestAttempt === undefined)) {
+        const entries = await getDocsFromServer(collection(reference, 'participants'))
+        const saved = new Map(entries.docs.map(entry => [entry.id, entry.data()]))
+        participants = participants.map((player) => {
+          if (player.bestAttempt !== undefined) return player
+          if (player.isRunning) return { ...player, bestAttempt: null, lastGameId: null }
+          const entry = saved.get(player.id)
+          if (!entry || entry.attempts !== player.attempts || entry.highScore !== player.highScore
+            || entry.turn !== player.turn || challengeCompletionTime(entry.bestAt) !== player.bestAt) {
+            throw new Error('The challenge changed while loading. Please refresh.')
+          }
+          const bestAttempt: unknown = entry.bestAttempt
+          const lastGameId: unknown = entry.lastGameId
+          if (!(bestAttempt == null || (typeof bestAttempt === 'number' && Number.isInteger(bestAttempt)
+            && bestAttempt >= 1 && bestAttempt <= player.attempts))
+            || !(lastGameId == null || (typeof lastGameId === 'string' && lastGameId.length > 0))) {
+            throw new Error('Invalid challenge participant data.')
+          }
+          return { ...player, bestAttempt: bestAttempt ?? null, lastGameId: lastGameId ?? null }
+        })
+      }
+      runningCount = leaderboard.runningCount
+    }
     return {
       challenge: {
         code, name: data.name, ownerId: data.ownerId, configId: data.configId, maxAttempts: data.maxAttempts,
         closed, winnerId: data.winnerId ?? null,
       },
-      participants
+      participants,
+      runningCount
     }
   }
 

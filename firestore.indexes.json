@@ -4,6 +4,14 @@
       "collectionGroup": "games",
       "queryScope": "COLLECTION_GROUP",
       "fields": [
+        { "fieldPath": "challengeId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "games",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
         {
           "fieldPath": "status",
           "order": "ASCENDING"

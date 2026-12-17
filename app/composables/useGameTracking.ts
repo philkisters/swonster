@@ -134,7 +134,7 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
         username.value = name
         savedUsername.value = name
       } else {
-        const name = `anonymous-swonster#${user.uid.slice(0, 5).toLowerCase()}`
+        const name = `swonster#${user.uid.slice(0, 5).toLowerCase()}`
         await setDoc(player, { username: name }, { merge: true })
         username.value = name
         savedUsername.value = name
@@ -212,30 +212,30 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
       .filter(entry => configId !== '__legacy__' || !('configId' in entry.data()))
     const entries = await Promise.all((configId === '__legacy__' ? matchingDocs.slice(0, 10) : matchingDocs)
       .map(async (entry) => {
-      const data = entry.data()
-      const startTime = typeof data.startTime === 'number' ? data.startTime : 0
-      const endTime = typeof data.endTime === 'number' ? data.endTime : null
-      const turn = typeof data.turn === 'number' ? data.turn : 0
-      const highScore = typeof data.highScore === 'number' ? data.highScore : 0
-      const status = typeof data.status === 'string' ? data.status : 'active'
-      let username = typeof data.username === 'string' ? data.username : undefined
+        const data = entry.data()
+        const startTime = typeof data.startTime === 'number' ? data.startTime : 0
+        const endTime = typeof data.endTime === 'number' ? data.endTime : null
+        const turn = typeof data.turn === 'number' ? data.turn : 0
+        const highScore = typeof data.highScore === 'number' ? data.highScore : 0
+        const status = typeof data.status === 'string' ? data.status : 'active'
+        let username = typeof data.username === 'string' ? data.username : undefined
 
-      // Games saved before global scores were added do not contain a username copy.
-      if (order === 'best-global' && !username && entry.ref.parent.parent) {
-        const player = await getDoc(entry.ref.parent.parent)
-        const profileName = player.data()?.username
-        if (typeof profileName === 'string') username = profileName
-      }
+        // Games saved before global scores were added do not contain a username copy.
+        if (order === 'best-global' && !username && entry.ref.parent.parent) {
+          const player = await getDoc(entry.ref.parent.parent)
+          const profileName = player.data()?.username
+          if (typeof profileName === 'string') username = profileName
+        }
 
-      return {
-        id: entry.id,
-        ...(username ? { username } : {}),
-        startTime,
-        endTime,
-        turn,
-        highScore,
-        status,
-      }
+        return {
+          id: entry.id,
+          ...(username ? { username } : {}),
+          startTime,
+          endTime,
+          turn,
+          highScore,
+          status,
+        }
       }))
 
     if (order === 'latest') return entries.slice(0, 10)
@@ -389,18 +389,25 @@ export function useGameTracking({ saveGames = true }: { saveGames?: boolean } = 
           }
           const challengeData = challenge.data()
           const best: unknown = participant.data().highScore
+          const attempts: unknown = participant.data().attempts
           if (!(best === null || (typeof best === 'number' && Number.isFinite(best)))) {
             throw new Error('Invalid challenge score.')
           }
           excluded = challengeData.closed === true || config.data().archived === true
             || (challengeData.challengeEpoch ?? 0) !== (config.data().challengeEpoch ?? 0)
           if (!excluded && (best === null || highScore > best)) {
+            const bestAttempt: unknown = game.data().challengeAttempt ?? attempts
+            if (typeof attempts !== 'number' || !Number.isInteger(attempts)
+              || typeof bestAttempt !== 'number' || !Number.isInteger(bestAttempt)
+              || bestAttempt < 1 || bestAttempt > attempts) {
+              throw new Error('Invalid challenge attempt number.')
+            }
             newHighScore = true
             scoreUpdate = {
               reference: participantRef,
               data: {
                 username: savedUsername.value, highScore, turn: savedState.turn,
-                bestAt: serverTimestamp(), lastGameId: current.reference.id,
+                bestAt: serverTimestamp(), bestAttempt, lastGameId: current.reference.id,
               },
             }
           }

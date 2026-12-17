@@ -167,7 +167,7 @@ export const createChallenge = onCall({ region: 'europe-west1' }, async (request
         if (source.type === 'game') {
           transaction.create(challenge.collection('participants').doc(uid), {
             username: saved!.username, attempts: 1, highScore: saved!.highScore, turn: saved!.turn,
-            bestAt: sourceSnapshot.updateTime ?? null
+            bestAt: sourceSnapshot.updateTime ?? null, bestAttempt: 1, lastGameId: source.gameId,
           })
         }
         transaction.create(playerRef.collection('challenges').doc(code), { owner: true })
@@ -226,6 +226,7 @@ export const startChallenge = onCall({ region: 'europe-west1' }, async (request)
       username: profile.data()!.username, startTime: Date.now(), endTime: null,
       turn: savedState.turn, score: 0, highScore: 0, status: 'active',
       initialSeed: data.initialSeed, configId: data.configId, challengeId: code,
+      challengeAttempt: attempts + 1,
       state: savedState, spawnHistory: createSpawnHistory(state).slice(-7), step: 0
     })
     transaction.set(participant, entry.exists
@@ -261,9 +262,17 @@ export const updateChallengeScore = onDocumentUpdated({
       || (challengeData.challengeEpoch ?? 0) !== (config.data()?.challengeEpoch ?? 0)) return
     const best = current.data()?.highScore
     if (best === null || typeof best !== 'number' || game.highScore > best) {
+      const attempts: unknown = current.data()?.attempts
+      const bestAttempt = game.challengeAttempt ?? attempts
+      if (typeof attempts !== 'number' || !Number.isInteger(attempts)
+        || typeof bestAttempt !== 'number' || !Number.isInteger(bestAttempt)
+        || bestAttempt < 1 || bestAttempt > attempts) {
+        throw new Error('Invalid challenge attempt number.')
+      }
       transaction.update(participant, {
         highScore: game.highScore, turn: game.turn, username: game.username,
-        bestAt: event.data?.after.updateTime ?? null
+        bestAt: event.data?.after.updateTime ?? null,
+        bestAttempt, lastGameId: event.params.gameId,
       })
     }
   })
@@ -326,4 +335,80 @@ export const closeArchivedChallenges = onDocumentUpdated({
   if (typeof epoch !== 'number' || epoch <= previousEpoch) return
   const challenges = await getFirestore().collection('challenges').where('configId', '==', event.params.configId).get()
   for (const challenge of challenges.docs) await finalizeChallenge(challenge.ref, undefined, epoch)
+})
+
+export const getChallengeLeaderboard = onCall({ region: 'europe-west1' }, async (request) => {
+  requirePlayer(request)
+  const code = challengeCode(request.data?.code)
+  const firestore = getFirestore()
+  const reference = firestore.collection('challenges').doc(code)
+  return firestore.runTransaction(async (transaction) => {
+    const challenge = await transaction.get(reference)
+    if (!challenge.exists) throw new HttpsError('not-found', 'Challenge not found.')
+    const data = challenge.data()!
+    const config = await transaction.get(firestore.collection('configs').doc(data.configId))
+    if (!config.exists) throw new HttpsError('failed-precondition', 'The challenge game mode could not be found.')
+    if (data.closed === true || config.data()?.archived === true
+      || (data.challengeEpoch ?? 0) !== (config.data()?.challengeEpoch ?? 0)) {
+      return { closed: true, participants: [], runningCount: 0 }
+    }
+
+    const games = firestore.collectionGroup('games')
+      .where('challengeId', '==', code)
+      .where('status', '==', 'active')
+    const [entries, activeGames] = await Promise.all([
+      transaction.get(reference.collection('participants')),
+      transaction.get(games),
+    ])
+    const participants = entries.docs.map((entry) => {
+      const participant = entry.data()
+      const highScore: unknown = participant.highScore
+      const bestAttempt: unknown = participant.bestAttempt
+      const lastGameId: unknown = participant.lastGameId
+      const turn: unknown = participant.turn
+      if (typeof participant.username !== 'string' || !Number.isInteger(participant.attempts)
+        || !(highScore === null || (typeof highScore === 'number' && Number.isFinite(highScore)))
+        || !(bestAttempt === undefined || bestAttempt === null
+          || (typeof bestAttempt === 'number' && Number.isInteger(bestAttempt)
+            && bestAttempt >= 1 && bestAttempt <= participant.attempts))
+        || !(lastGameId === undefined || lastGameId === null
+          || (typeof lastGameId === 'string' && lastGameId.length > 0))
+        || !(turn === null || (typeof turn === 'number' && Number.isFinite(turn)))) {
+        throw new Error('Invalid challenge participant data.')
+      }
+      return {
+        id: entry.id, username: participant.username, attempts: participant.attempts,
+        highScore, turn, bestAttempt: bestAttempt ?? null, lastGameId: lastGameId ?? null,
+        bestAt: challengeCompletionTime(participant.bestAt), isRunning: false,
+      }
+    })
+    const byId = new Map(participants.map(participant => [participant.id, participant]))
+    let runningCount = 0
+    for (const game of activeGames.docs) {
+      const parts = game.ref.path.split('/')
+      if (parts.length !== 4 || parts[0] !== 'players' || parts[2] !== 'games') continue
+      const player = byId.get(parts[1]!)
+      if (!player) throw new Error('Challenge participant missing for active game.')
+      const active = game.data()
+      if (typeof active.highScore !== 'number' || !Number.isFinite(active.highScore)
+        || typeof active.turn !== 'number' || !Number.isFinite(active.turn)) {
+        throw new Error('Invalid active challenge game data.')
+      }
+      const activeAttempt: unknown = active.challengeAttempt
+      if (!(activeAttempt === undefined || (typeof activeAttempt === 'number'
+        && Number.isInteger(activeAttempt) && activeAttempt >= 1 && activeAttempt <= player.attempts))) {
+        throw new Error('Invalid active challenge attempt number.')
+      }
+      runningCount++
+      if (player.highScore === null || active.highScore > player.highScore) {
+        player.highScore = active.highScore
+        player.turn = active.turn
+        player.bestAt = null
+        player.bestAttempt = activeAttempt ?? player.attempts
+        player.lastGameId = game.id
+        player.isRunning = true
+      }
+    }
+    return { closed: false, participants: rankChallengeScores(participants), runningCount }
+  }, { readOnly: true })
 })

@@ -85,7 +85,7 @@
               <span class="game-challenge-status-heading"><UIcon name="i-lucide-zap" /> {{ attemptsLeft === null ? 'Unlimited attempts' : `${attemptsLeft} ${attemptsLeft === 1 ? 'attempt' : 'attempts'} left` }}</span>
               <p>Ready for another adventure?</p>
             </div>
-            <button type="button" class="game-challenge-primary" :disabled="starting || closing" @click="startChallenge">
+            <button type="button" class="game-challenge-primary" :disabled="starting || closing || checkingClose" @click="startChallenge">
               <UIcon name="i-lucide-play" /> {{ starting ? 'Starting...' : 'Try Challenge' }}
             </button>
           </div>
@@ -93,9 +93,9 @@
         </template>
       </div>
       <template v-if="detail.challenge.ownerId === playerId && !detail.challenge.closed">
-        <button v-if="!confirmClose" type="button" :disabled="starting || closing" @click="confirmClose = true">Close challenge</button>
+        <button v-if="!confirmClose" type="button" :disabled="starting || closing || checkingClose" @click="prepareClose">{{ checkingClose ? 'Checking games...' : 'Close challenge' }}</button>
         <div v-else class="game-challenge-share">
-          <p>Close permanently? Scores from unfinished attempts will not count.</p>
+          <p>Close permanently? {{ detail.runningCount }} {{ detail.runningCount === 1 ? 'game is' : 'games are' }} currently running. Scores from unfinished attempts will not count.</p>
           <button type="button" :disabled="closing" @click="confirmClose = false">Cancel</button>
           <button type="button" :disabled="closing" @click="closeChallenge">{{ closing ? 'Closing...' : 'Confirm close' }}</button>
         </div>
@@ -103,16 +103,25 @@
       <div class="game-challenge-leaderboard">
         <div class="game-challenge-leaderboard-title">
           <h3><UIcon name="i-lucide-trophy" /> Leaderboard</h3>
-          <button type="button" class="game-challenge-icon-button" aria-label="Refresh leaderboard" @click="refresh">
+          <button type="button" class="game-challenge-icon-button" aria-label="Refresh leaderboard" :disabled="checkingClose || closing" @click="refresh">
             <UIcon name="i-lucide-refresh-cw" />
           </button>
         </div>
-        <p>Scores may take a moment to appear after a game ends.</p>
+        <p>Refresh to see the latest scores. Running scores count only if the game is finished before the challenge closes.</p>
       </div>
-      <p v-if="!scoredParticipants.length" class="game-challenge-empty">No completed attempts yet. Be the first to set a score!</p>
+      <p v-if="!scoredParticipants.length" class="game-challenge-empty">No scores yet. Be the first to play!</p>
       <ol class="game-challenge-list">
-        <li v-for="(player, index) in scoredParticipants" :key="player.id" class="game-challenge-card">
-          <strong>#{{ index + 1 }}<span v-if="player.id === playerId"> · You</span></strong>
+        <li v-for="(player, index) in scoredParticipants" :key="player.id" class="game-challenge-card" :class="{ 'game-challenge-card-running': player.isRunning }">
+          <div class="game-challenge-rank">
+            <strong>#{{ index + 1 }}<span v-if="player.id === playerId"> · You</span></strong>
+            <span class="game-challenge-attempt-count">
+              Attempts {{ player.attempts }} (Best: #{{ player.bestAttempt ?? '-' }})
+            </span>
+            <span class="game-challenge-score-status" :class="{ 'game-challenge-score-running': player.isRunning }">
+              <UIcon :name="player.isRunning ? 'i-lucide-circle-play' : 'i-lucide-circle-check'" />
+              {{ player.isRunning ? 'Currently running' : 'Finished' }}
+            </span>
+          </div>
           <MenuScoreResult :username="player.username" :high-score="player.highScore!" :turn="player.turn ?? 0" />
         </li>
       </ol>
@@ -196,6 +205,7 @@ const showClosed = ref(true)
 const loading = ref(true)
 const starting = ref(false)
 const closing = ref(false)
+const checkingClose = ref(false)
 const confirmClose = ref(false)
 const error = ref('')
 const showShare = ref(false)
@@ -322,12 +332,44 @@ async function startChallenge() {
   }
 }
 
+async function prepareClose() {
+  if (!detail.value || checkingClose.value) return
+  const code = detail.value.challenge.code
+  checkingClose.value = true
+  error.value = ''
+  try {
+    const updated = await challenges.load(code)
+    if (typeof route.query.code !== 'string' || route.query.code.trim().toUpperCase() !== code) return
+    detail.value = updated
+    confirmClose.value = !updated.challenge.closed
+  } catch (cause) {
+    console.error('Could not check running challenge games.', cause)
+    error.value = 'Could not check running games. Please try again before closing.'
+  } finally {
+    checkingClose.value = false
+  }
+}
+
 async function closeChallenge() {
   if (!detail.value || closing.value) return
+  const code = detail.value.challenge.code
+  const previousCount = detail.value.runningCount
   closing.value = true
   error.value = ''
   try {
-    await challenges.close(detail.value.challenge.code)
+    const updated = await challenges.load(code)
+    if (typeof route.query.code !== 'string' || route.query.code.trim().toUpperCase() !== code) return
+    if (updated.challenge.closed) {
+      detail.value = updated
+      confirmClose.value = false
+      return
+    }
+    if (updated.runningCount !== previousCount) {
+      detail.value = updated
+      error.value = 'The number of running games changed. Please review the updated count before closing.'
+      return
+    }
+    await challenges.close(code)
     confirmClose.value = false
     await refresh()
   } catch (cause) {
@@ -427,6 +469,11 @@ button:disabled { cursor: wait; opacity: 0.6; }
 .game-challenge-switcher .selected { background: var(--ui-bg-elevated); font-weight: 750; }
 .game-challenge-list { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
 .game-challenge-card { display: grid; gap: 0.75rem; padding: 1rem; border: 1px solid var(--ui-border); border-radius: 1rem; background: var(--ui-bg-elevated); }
+.game-challenge-card-running { border-color: var(--game-accent-strong); }
+.game-challenge-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.game-challenge-attempt-count { color: var(--ui-text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.game-challenge-score-status { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto; color: var(--ui-text-muted); font-size: 0.8rem; font-weight: 700; }
+.game-challenge-score-running { color: var(--game-accent-text); }
 .game-challenge-link { width: 100%; grid-template-columns: 3.5rem minmax(0, 1fr); align-items: center; text-align: left; }
 .game-challenge-link img, .game-mode-fallback { width: 3.5rem; height: 3.5rem; border-radius: 0.5rem; object-fit: cover; }
 .game-challenge-summary { display: grid; gap: 0.3rem; }

@@ -5,7 +5,7 @@ import { createInitialState, createSpawnHistory } from '../../game/initialState'
 import { persistedGameStateSchema } from '../../game/stateValidation'
 
 type MockRef = { path: string, id: string | undefined }
-type MockCollection = { path: string, field?: string, value?: unknown }
+type MockCollection = { path: string, field?: string, value?: unknown, group?: boolean, filters?: Array<{ field: string, value: unknown }> }
 type MockRequest = { auth?: { uid: string }, data: unknown }
 type MockEvent = {
   params: { playerId?: string, configId?: string }
@@ -42,17 +42,25 @@ vi.mock('firebase-admin/firestore', () => {
       }),
     }
   }
+  function collectionGroup(path: string, filters: Array<{ field: string, value: unknown }> = []) {
+    return {
+      path, group: true, filters,
+      where: (field: string, _operator: string, value: unknown) => collectionGroup(path, [...filters, { field, value }]),
+    }
+  }
   function query(source: MockCollection) {
     const docs = [...mocks.documents.entries()]
-      .filter(([path, data]) => path.startsWith(`${source.path}/`)
-        && !path.slice(source.path.length + 1).includes('/')
-        && (!source.field || data[source.field] === source.value))
+      .filter(([path, data]) => (source.group
+        ? path.split('/').at(-2) === source.path && (source.filters ?? []).every(filter => data[filter.field] === filter.value)
+        : path.startsWith(`${source.path}/`) && !path.slice(source.path.length + 1).includes('/')
+          && (!source.field || data[source.field] === source.value)))
       .map(([path, data]) => ({ id: path.split('/').at(-1), ref: reference(path), data: () => data }))
     return { docs }
   }
   return {
     getFirestore: () => ({
       collection,
+      collectionGroup,
       runTransaction: async (callback: (transaction: MockTransaction) => Promise<unknown>) => {
         const writes: Array<() => void> = []
         const transaction = {
@@ -101,6 +109,7 @@ const trigger = mocks.triggers[0]!
 const archiveTrigger = mocks.triggers[1]!
 const close = mocks.handlers[4]!
 const finalizeArchived = mocks.handlers[5]!
+const leaderboard = mocks.handlers[6]!
 const request = (uid: string, data: unknown) => ({ auth: { uid }, data })
 
 beforeEach(() => {
@@ -121,7 +130,9 @@ describe('challenges', () => {
     expect(mocks.documents.get(`challenges/${code}`)).toMatchObject({
       name: 'Friends', ownerId: 'owner', configId: 'mode', initialSeed: 42, maxAttempts: 1,
     })
-    expect(mocks.documents.get(`challenges/${code}/participants/owner`)).toMatchObject({ attempts: 1, highScore: 100 })
+    expect(mocks.documents.get(`challenges/${code}/participants/owner`)).toMatchObject({
+      attempts: 1, highScore: 100, bestAttempt: 1, lastGameId: 'source',
+    })
     await expect(start(request('owner', { code }))).rejects.toMatchObject({ code: 'resource-exhausted' })
   })
 
@@ -137,7 +148,8 @@ describe('challenges', () => {
     expect(mocks.documents.has(`challenges/${code}/participants/owner`)).toBe(false)
     const first = await start(request('owner', { code }))
     expect(mocks.documents.get(`players/owner/games/${first.gameId}`)).toMatchObject({
-      initialSeed: 0x2cf24dba, challengeId: code, state: persistedGameStateSchema.parse(createInitialState(0x2cf24dba)),
+      initialSeed: 0x2cf24dba, challengeId: code, challengeAttempt: 1,
+      state: persistedGameStateSchema.parse(createInitialState(0x2cf24dba)),
     })
     expect(mocks.documents.get(`challenges/${code}/participants/owner`)).toMatchObject({ attempts: 1, highScore: null })
   })
@@ -221,20 +233,86 @@ describe('challenges', () => {
 
   it('retains the best completed score across retries and ignores non-final updates', async () => {
     const { code } = await create(request('owner', { gameId: 'source', name: 'Friends', maxAttempts: null }))
-    await start(request('friend', { code }))
+    const first = await start(request('friend', { code }))
+    mocks.documents.set(`players/friend/games/${first.gameId}`, {
+      ...mocks.documents.get(`players/friend/games/${first.gameId}`), status: 'aborted',
+    })
+    mocks.documents.set('players/friend', { username: 'Friend', activeGameId: null })
+    const second = await start(request('friend', { code }))
+    expect(mocks.documents.get(`players/friend/games/${second.gameId}`)?.challengeAttempt).toBe(2)
     const update = (score: number, status = 'game-over') => trigger({
-      params: { playerId: 'friend' },
+      params: { playerId: 'friend', gameId: second.gameId },
       data: {
         before: { data: () => ({ status: 'active' }) },
-        after: { data: () => ({ status, challengeId: code, highScore: score, turn: 4, username: 'Friend' }) },
+        after: { data: () => ({
+          status, challengeId: code, challengeAttempt: 2, highScore: score, turn: 4, username: 'Friend',
+        }) },
       },
     })
     await update(80)
     await update(20)
     await update(200, 'active')
-    expect(mocks.documents.get(`challenges/${code}/participants/friend`)).toMatchObject({ highScore: 80, turn: 4 })
+    expect(mocks.documents.get(`challenges/${code}/participants/friend`)).toMatchObject({
+      highScore: 80, turn: 4, bestAttempt: 2, lastGameId: second.gameId,
+    })
     await update(120)
     expect(mocks.documents.get(`challenges/${code}/participants/friend`)?.highScore).toBe(120)
+  })
+
+  it('shows only each player’s best non-abandoned score and counts every running game', async () => {
+    const { code } = await create(request('owner', { gameId: 'source', name: 'Friends', maxAttempts: null }))
+    const owner = await start(request('owner', { code }))
+    const friend = await start(request('friend', { code }))
+    const ownerGame = `players/owner/games/${owner.gameId}`
+    const friendGame = `players/friend/games/${friend.gameId}`
+    mocks.documents.set(ownerGame, { ...mocks.documents.get(ownerGame), highScore: 90, turn: 3, state: { private: true } })
+    mocks.documents.set(friendGame, { ...mocks.documents.get(friendGame), highScore: 80, turn: 4, state: { private: true } })
+    mocks.documents.set('players/friend/games/abandoned', { challengeId: code, status: 'aborted', highScore: 999, turn: 8 })
+    mocks.documents.set('players/friend/games/other', { challengeId: 'OTHER123', status: 'active', highScore: 999, turn: 8 })
+
+    await expect(leaderboard(request('friend', { code }))).resolves.toEqual({
+      closed: false, runningCount: 2,
+      participants: [
+        {
+          id: 'owner', username: 'Owner', attempts: 2, highScore: 100, turn: 8,
+          bestAttempt: 1, lastGameId: 'source', bestAt: 100, isRunning: false,
+        },
+        {
+          id: 'friend', username: 'Friend', attempts: 1, highScore: 80, turn: 4,
+          bestAttempt: 1, lastGameId: friend.gameId, bestAt: null, isRunning: true,
+        },
+      ],
+    })
+    mocks.documents.set(ownerGame, { ...mocks.documents.get(ownerGame), highScore: 100 })
+    await expect(leaderboard(request('owner', { code }))).resolves.toMatchObject({
+      participants: expect.arrayContaining([expect.objectContaining({ id: 'owner', highScore: 100, isRunning: false })]),
+    })
+    mocks.documents.set(friendGame, { ...mocks.documents.get(friendGame), highScore: 100 })
+    await expect(leaderboard(request('owner', { code }))).resolves.toMatchObject({
+      participants: [{ id: 'friend', isRunning: true }, { id: 'owner', isRunning: false }],
+    })
+    mocks.documents.set(friendGame, { ...mocks.documents.get(friendGame), highScore: 80 })
+    mocks.documents.set(ownerGame, { ...mocks.documents.get(ownerGame), highScore: 150, turn: 6 })
+    await expect(leaderboard(request('owner', { code }))).resolves.toMatchObject({
+      participants: expect.arrayContaining([expect.objectContaining({ id: 'owner', highScore: 150, turn: 6, isRunning: true })]),
+    })
+    mocks.documents.set(ownerGame, { ...mocks.documents.get(ownerGame), status: 'aborted' })
+    await expect(leaderboard(request('owner', { code }))).resolves.toMatchObject({
+      runningCount: 1, participants: expect.arrayContaining([expect.objectContaining({ id: 'owner', highScore: 100, isRunning: false })]),
+    })
+  })
+
+  it('does not expose running games after closure or without authentication', async () => {
+    const { code } = await create(request('owner', { gameId: 'source', name: 'Friends', maxAttempts: null }))
+    const active = await start(request('friend', { code }))
+    const game = `players/friend/games/${active.gameId}`
+    mocks.documents.set(game, { ...mocks.documents.get(game), highScore: 999, turn: 8 })
+    await expect(leaderboard({ data: { code } })).rejects.toMatchObject({ code: 'unauthenticated' })
+    await close(request('owner', { code }))
+    await expect(leaderboard(request('friend', { code }))).resolves.toEqual({
+      closed: true, runningCount: 0, participants: [],
+    })
+    expect(mocks.documents.get(`challenges/${code}`)).toMatchObject({ closed: true, winnerId: 'owner' })
   })
 
   it('only lets the owner close the challenge and freezes its winner and scores', async () => {
@@ -242,6 +320,7 @@ describe('challenges', () => {
     await start(request('friend', { code }))
     mocks.documents.set(`challenges/${code}/participants/friend`, {
       username: 'Friend', attempts: 1, highScore: 100, turn: 9, bestAt: { seconds: 0, nanoseconds: 50_000_000 },
+      bestAttempt: 1, lastGameId: 'best-game',
     })
     await expect(close(request('friend', { code }))).rejects.toMatchObject({ code: 'permission-denied' })
     await close(request('owner', { code }))

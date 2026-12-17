@@ -42,7 +42,7 @@ service cloud.firestore {
                       && !('challengeId' in request.resource.data);
         allow update: if request.auth != null && request.auth.uid == playerId
                       && !request.resource.data.diff(resource.data).affectedKeys()
-                        .hasAny(['challengeId', 'initialSeed', 'configId'])
+                        .hasAny(['challengeId', 'initialSeed', 'configId', 'challengeAttempt'])
                       && (!('challengeId' in resource.data)
                           || (resource.data.status == 'active'
                               && (request.resource.data.status != 'game-over'
@@ -65,8 +65,11 @@ service cloud.firestore {
         allow read: if request.auth != null;
         allow update: if request.auth != null && request.auth.uid == playerId
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['username', 'highScore', 'turn', 'bestAt', 'lastGameId'])
+            .hasOnly(['username', 'highScore', 'turn', 'bestAt', 'bestAttempt', 'lastGameId'])
           && request.resource.data.lastGameId is string
+          && request.resource.data.bestAttempt is int
+          && request.resource.data.bestAttempt >= 1
+          && request.resource.data.bestAttempt <= resource.data.attempts
           && request.resource.data.bestAt == request.time
           && (resource.data.highScore == null || request.resource.data.highScore > resource.data.highScore)
           && challengeOpen(
@@ -75,6 +78,7 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.challengeId == challengeId
           && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.status == 'game-over'
           && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.challengeResultChecked == true
+          && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.get('challengeAttempt', request.resource.data.bestAttempt) == request.resource.data.bestAttempt
           && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.highScore == request.resource.data.highScore
           && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.turn == request.resource.data.turn
           && getAfter(/databases/$(database)/documents/players/$(playerId)/games/$(request.resource.data.lastGameId)).data.username == request.resource.data.username;

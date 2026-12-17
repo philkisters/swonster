@@ -51,10 +51,18 @@ Deploy both Firestore rules and Cloud Functions before using challenges:
 `npx firebase-tools deploy --project YOUR_PROJECT_ID --only firestore,functions`.
 The callable functions reserve attempts, create saved games, and close challenges.
 Finishing a challenge game updates the saved game and best score atomically.
+The best score records its attempt number and game ID. Deploy updated functions
+and rules alongside the app so new attempts and leaderboard responses include
+that information; scores saved before it was recorded may not have it.
+The authenticated leaderboard function reads active challenge games with a
+collection-group index and returns only score summaries; other players' saved
+game documents remain private. Loading open challenges incurs function calls
+and Firestore reads, and the new index must finish building before use.
 The creator can close a challenge; archiving its mode also closes it permanently.
 Only attempts completed before closure count, and ties go to the earliest
 completed best score. For older tied scores without completion times, player
-IDs provide a deterministic tiebreaker. Existing archived challenges are
+IDs provide a deterministic tiebreaker; this also applies to tied groups
+containing a running score. Existing archived challenges are
 finalized when viewed or when their mode is restored. Deploy the app, rules,
 and functions together: older clients cannot finish challenge games using the
 new rules and need to reload the updated app.

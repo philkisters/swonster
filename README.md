@@ -50,9 +50,14 @@ Everyone plays the same game mode and seed; the creator's finished game counts
 as their first attempt when a challenge is created from a game. Starting an attempt consumes it, even if abandoned,
 while resuming the same saved game does not. The Challenges page shows your
 own and participated challenges across all game modes, identifies the mode on
-each card, and ranks each player's best completed score.
+each card, and ranks one best score per player.
+While a challenge is open, its leaderboard also shows a running game if its
+score exceeds that player's completed best; abandoned games are excluded.
+Refresh the leaderboard to see the latest saved scores. Running scores have no
+completion time, so tied groups containing one use player IDs as a tiebreaker.
 The creator can close a challenge permanently; archiving its game mode also
-closes it, even if the mode is later restored. Only games completed before
+closes it, even if the mode is later restored. The close confirmation shows how
+many games are still running. Only games completed before
 closure count. The highest score wins, with ties decided by the earliest
 completed best score. Older tied scores without completion times use player IDs.
 
