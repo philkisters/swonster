@@ -1,4 +1,4 @@
-import { DEFAULT_GAME_CONFIG, SHOP_INTERVAL } from './config'
+import { DEFAULT_GAME_CONFIG, FIRST_SHOP_TURN, SHOP_INTERVAL } from './config'
 import { nextSeed } from './rng'
 import { SPELL_UPGRADE_DEFINITIONS, UPGRADE_IDS } from './spellUpgrades'
 import type { UpgradeId } from './spellUpgrades'
@@ -10,7 +10,11 @@ interface ShopResult {
   valid: boolean
 }
 
-const FIRST_SHOP_XP = 20
+export function getNextShopTurn(state: Pick<GameState, 'lastShopTurn' | 'config'>): number {
+  return state.lastShopTurn == null
+    ? FIRST_SHOP_TURN
+    : state.lastShopTurn + ((state.config ?? DEFAULT_GAME_CONFIG).shopInterval ?? SHOP_INTERVAL)
+}
 
 function drawOffers<T>(
   pool: readonly T[],
@@ -69,10 +73,7 @@ function recordSpellPurchase(state: GameState, spellId: SpellId): GameState['spe
 export function openScheduledShop(state: GameState): GameState {
   const config = state.config ?? DEFAULT_GAME_CONFIG
   if (state.gameOver || state.shop) return state
-  const lastShopTurn = state.lastShopTurn
-  if (lastShopTurn == null
-    ? state.xp < FIRST_SHOP_XP
-    : state.turn - lastShopTurn < (config.shopInterval ?? SHOP_INTERVAL)) return state
+  if (state.turn < getNextShopTurn(state)) return state
 
   const eligible = UPGRADE_IDS.filter((id) => {
     const upgrade = SPELL_UPGRADE_DEFINITIONS[id]

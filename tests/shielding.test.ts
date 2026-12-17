@@ -43,7 +43,7 @@ describe('shield spell', () => {
   })
 
   it('offers independent upgrades and stops offering them at their maximum', () => {
-    let initial = { ...state([monster('ally', 'player'), null]), config: { ...DEFAULT_GAME_CONFIG, availableSpells: ['shield'] }, xp: 1000 }
+    let initial = { ...state([monster('ally', 'player'), null]), turn: 36, config: { ...DEFAULT_GAME_CONFIG, availableSpells: ['shield'] }, xp: 1000 }
     const opened = openScheduledShop(initial)
     expect(opened.shop?.upgrades).toEqual(expect.arrayContaining(['shield.duration', 'shield.reduction']))
     opened.shop = { upgrades: ['shield.duration'], spells: [], upgradePurchased: false }

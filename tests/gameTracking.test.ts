@@ -431,7 +431,7 @@ describe('game tracking', () => {
     const tracking = useGameTracking()
     await tracking.connect()
     await tracking.begin(42, config, createInitialState(42), history)
-    const opened = openScheduledShop({ ...createInitialState(42), turn: 10, gold: 100, xp: 100 })
+    const opened = openScheduledShop({ ...createInitialState(42), turn: 36, gold: 100, xp: 100 })
     const upgrade = opened.shop!.upgrades[0]!
     const spell = opened.shop!.spells[0]!
     tracking.record({ type: 'move', direction: 'left' }, opened, history)
@@ -450,23 +450,23 @@ describe('game tracking', () => {
     expect(saved?.state.shop?.spells[0]).toBeNull()
     expect(saved?.state.spellSlots[0]).toBe(spell)
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000002')).toMatchObject({
-      type: 'shop-upgrade', upgradeId: upgrade, turn: 10
+      type: 'shop-upgrade', upgradeId: upgrade, turn: 36
     })
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000003')).toMatchObject({
-      type: 'shop-buy', offer: 0, spellId: spell, turn: 10
+      type: 'shop-buy', offer: 0, spellId: spell, turn: 36
     })
     const left = leaveShop(saved!.state).state
     resumed.record({ type: 'shop-leave' }, left, history)
     await resumed.end()
     expect(firebase.documents.get('players/abcde12345/games/new-game/steps/0000000004'))
-      .toMatchObject({ type: 'shop-leave', turn: 10 })
+      .toMatchObject({ type: 'shop-leave', turn: 36 })
   })
 
   it('saves and restores shop entries in the timeline', async () => {
     const tracking = useGameTracking()
     await tracking.connect()
     await tracking.begin(42, config, createInitialState(42), history)
-    const opened = openScheduledShop({ ...createInitialState(42), turn: 10, xp: 20 })
+    const opened = openScheduledShop({ ...createInitialState(42), turn: 36, xp: 20 })
     const timeline = [...history, { kind: 'shop' as const }]
     tracking.record({ type: 'move', direction: 'left' }, opened, timeline)
     await tracking.end()
@@ -482,7 +482,7 @@ describe('game tracking', () => {
     await tracking.begin(42, config, createInitialState(42), history)
     const path = 'players/abcde12345/games/new-game'
     const legacy = inShop
-      ? openScheduledShop({ ...createInitialState(42), turn: 7, xp: 20 })
+      ? { ...openScheduledShop({ ...createInitialState(42), turn: 36, xp: 20 }), turn: 7, lastShopTurn: 7 }
       : { ...createInitialState(42), turn: 7 }
     const { turnModel: _turnModel, ...oldState } = legacy
     const oldHistory = inShop ? [...history, { kind: 'shop' as const }] : history

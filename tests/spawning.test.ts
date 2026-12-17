@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createInitialState } from '../game/initialState'
 import { executeTurn } from '../game/engine'
 import { DEFAULT_GAME_CONFIG, ENEMY_TIER_PROGRESSION, ENEMY_TIER_UNLOCK_PLAYER_TIER, getMonsterDefinition, getMonsterStats } from '../game/config'
 import { createSpawnQueue, nextSpawnEntry, spawnNextMonster } from '../game/spawning'
 import { spawnDistribution, unlockTurn } from '../game/spawn'
+import * as spawn from '../game/spawn'
 import { nextSeed } from '../game/rng'
 import type { GameState, Monster } from '../game/types'
 
@@ -306,7 +307,7 @@ describe('deterministic spawn timeline', () => {
       seed = expected.rngSeed
     }
     expect(queue.spawnQueue.some(entry => entry.kind === 'enemy' && entry.tier > 1)).toBe(true)
-    const state = { ...createInitialState(42, config), turn: 100, enemyTierUnlockTurn: null }
+    const state = { ...createInitialState(42, config), turn: 100, lastShopTurn: 100, enemyTierUnlockTurn: null, config: { ...config, shopInterval: 100 } }
     const refill = spawnNextMonster(state)
     expect(refill.spawnQueue.slice(0, -1)).toEqual(state.spawnQueue.slice(1))
     expect(refill.spawnQueue.at(-1)).toEqual(nextSpawnEntry(
@@ -322,6 +323,28 @@ describe('deterministic spawn timeline', () => {
     expect(spawnNextMonster(frequentShops).spawnQueue.at(-1)).toEqual(nextSpawnEntry(
       nextSeed(frequentShops.rngSeed), 0, frequentShops.config, 160
     ).entry)
+  })
+
+  it('forecasts the first shop and subsequent shops when generating and refilling the queue', () => {
+    const config = {
+      ...DEFAULT_GAME_CONFIG,
+      spawnQueueLength: 40,
+      shopInterval: 3,
+      friendSpawnChance: 0,
+      enemySpawnCurve: { difficultyBuffer: 0, maxActiveTiers: 2, peakPosition: 0.35, maxTier: 5 }
+    }
+    const pickTier = vi.spyOn(spawn, 'pickEnemyTier')
+    createSpawnQueue(42, config)
+    expect(pickTier.mock.calls.map(([turn]) => turn)).toEqual(
+      Array.from({ length: 40 }, (_, index) =>
+        index < 35 ? index + 1 : index + 2 + Math.floor((index - 35) / 2))
+    )
+    const state = { ...createInitialState(42, config), turn: 34 }
+    pickTier.mockClear()
+    spawnNextMonster(state)
+    expect(pickTier).toHaveBeenCalledOnce()
+    expect(pickTier.mock.calls[0]?.[0]).toBe(94)
+    pickTier.mockRestore()
   })
 
   it('retires low tiers, keeps the maximum tier in the endgame, and handles no friendly spawns', () => {

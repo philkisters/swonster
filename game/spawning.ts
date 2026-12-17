@@ -8,16 +8,17 @@ import {
 } from './config'
 import type { GameConfig } from './config'
 import { nextSeed } from './rng'
+import { getNextShopTurn } from './shop'
 import { pickEnemyTier } from './spawn'
 import type { GameEvent, GameState, Monster, SpawnEntry, SpawnKind, TimelineEntry } from './types'
 
 export function getUpcomingTimeline(state: Pick<GameState, 'spawnQueue' | 'turn' | 'lastShopTurn' | 'config'> & { shop?: GameState['shop'] | boolean }, limit: number): TimelineEntry[] {
   const items: TimelineEntry[] = []
   const interval = (state.config ?? DEFAULT_GAME_CONFIG).shopInterval ?? SHOP_INTERVAL
-  let nextShopTurn = state.lastShopTurn == null ? null : state.lastShopTurn + interval
+  let nextShopTurn = Math.max(state.turn + 1, getNextShopTurn(state))
   let queueIndex = state.shop ? 0 : 1
   for (let turn = state.turn + 1; items.length < limit; turn++) {
-    if (nextShopTurn !== null && turn >= nextShopTurn) {
+    if (turn >= nextShopTurn) {
       items.push({ kind: 'shop' })
       nextShopTurn = turn + interval
     } else {
@@ -27,6 +28,12 @@ export function getUpcomingTimeline(state: Pick<GameState, 'spawnQueue' | 'turn'
     }
   }
   return items
+}
+
+function getSpawnTurn(turn: number, nextShopTurn: number, interval: number): number {
+  return interval > 1 && nextShopTurn <= turn
+    ? turn + Math.floor((turn - nextShopTurn) / (interval - 1)) + 1
+    : turn
 }
 
 export function nextSpawnEntry(seed: number, turnsSinceUnlock = 0, config: GameConfig = DEFAULT_GAME_CONFIG, spawnTurn = 0): { entry: SpawnEntry, rngSeed: number } {
@@ -80,9 +87,12 @@ export function createSpawnQueue(seed = DEFAULT_RNG_SEED, config: GameConfig = D
 } {
   const spawnQueue: SpawnEntry[] = []
   let rngSeed = seed >>> 0
+  const interval = config.shopInterval ?? SHOP_INTERVAL
+  const firstShopTurn = getNextShopTurn({ config, lastShopTurn: null })
 
   for (let index = 0; index < config.spawnQueueLength; index++) {
-    const next = nextSpawnEntry(rngSeed, 0, config, index + 1)
+    const spawnTurn = getSpawnTurn(index + 1, firstShopTurn, interval)
+    const next = nextSpawnEntry(rngSeed, 0, config, spawnTurn)
     spawnQueue.push(next.entry)
     rngSeed = next.rngSeed
   }
@@ -133,12 +143,9 @@ export function spawnNextMonster(state: GameState): {
   const turnsSinceUnlock = state.enemyTierUnlockTurn === null
     ? 0
     : state.turn - state.enemyTierUnlockTurn
-  let spawnTurn = state.turn + state.spawnQueue.length
   const interval = (state.config ?? DEFAULT_GAME_CONFIG).shopInterval ?? SHOP_INTERVAL
-  const nextShopTurn = state.lastShopTurn == null ? null : state.lastShopTurn + interval
-  if (interval > 1 && nextShopTurn !== null && nextShopTurn <= spawnTurn) {
-    spawnTurn += Math.floor((spawnTurn - nextShopTurn) / (interval - 1)) + 1
-  }
+  const nextShopTurn = Math.max(state.turn + 1, getNextShopTurn(state))
+  const spawnTurn = getSpawnTurn(state.turn + state.spawnQueue.length, nextShopTurn, interval)
   const next = nextSpawnEntry(positionSeed, turnsSinceUnlock, state.config, spawnTurn)
 
   return {

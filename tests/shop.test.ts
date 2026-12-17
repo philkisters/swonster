@@ -11,17 +11,18 @@ import type { UpgradeId } from '../game/spellUpgrades'
 import type { GameState, SpellId } from '../game/types'
 
 function inShop(state = createInitialState(42)): GameState {
-  return openScheduledShop({ ...state, turn: 10, gold: 1000, xp: 1000 })
+  return openScheduledShop({ ...state, turn: 36, gold: 1000, xp: 1000 })
 }
 
 describe('shop visits', () => {
-  it('starts with an empty four-slot bank and opens after reaching 20 XP on a valid turn', () => {
+  it('starts with an empty four-slot bank and opens on turn 36 without XP', () => {
     const config = { ...DEFAULT_GAME_CONFIG, shopInterval: 2, spellRefillInterval: 1 }
-    const state = createInitialState(42, config)
+    const state = { ...createInitialState(42, config), turn: 35 }
     expect(state.spellSlots).toEqual([null, null, null, null])
-    state.xp = 20
     const result = executeTurn(state, 'left')
     expect(result.valid).toBe(true)
+    expect(result.state.turn).toBe(36)
+    expect(result.state.xp).toBe(0)
     expect(result.state.shop).not.toBeNull()
     expect(result.state.spellSlots).toEqual([null, null, null, null])
     expect(executeTurn(result.state, 'left')).toEqual({ state: result.state, events: [], valid: false })
@@ -113,74 +114,80 @@ describe('shop visits', () => {
     expect(buyShopSpell({ ...state, gold: 0 }, 0).state.spellOfferPurchases).toEqual({})
   })
 
-  it('opens at 20 XP, then 15 valid turns after each visit regardless of XP', () => {
-    const state = { ...createInitialState(42), turn: 7, xp: 19 }
-    expect(openScheduledShop({ ...state, turn: 15 }).shop).toBeNull()
-    expect(openScheduledShop({ ...state, xp: 20, gameOver: true }).shop).toBeNull()
-    const shop = openScheduledShop({ ...state, xp: 20 })
+  it('opens on turn 36, then every 15 turns regardless of XP', () => {
+    const state = { ...createInitialState(42), turn: 35, xp: 100 }
+    expect(openScheduledShop(state).shop).toBeNull()
+    expect(openScheduledShop({ ...state, turn: 36, gameOver: true }).shop).toBeNull()
+    const shop = openScheduledShop({ ...state, turn: 36, xp: 0 })
     expect(shop.shop).not.toBeNull()
-    expect(shop.lastShopTurn).toBe(7)
+    expect(shop.lastShopTurn).toBe(36)
     const closed = leaveShop(shop).state
     expect(openScheduledShop(closed).shop).toBeNull()
-    expect(openScheduledShop({ ...closed, turn: 21, xp: 0 }).shop).toBeNull()
-    const next = openScheduledShop({ ...closed, turn: 22, xp: 0 })
+    expect(openScheduledShop({ ...closed, turn: 50, xp: 0 }).shop).toBeNull()
+    const next = openScheduledShop({ ...closed, turn: 51, xp: 0 })
     expect(next.shop).not.toBeNull()
-    expect(next.lastShopTurn).toBe(22)
-    expect(openScheduledShop({ ...leaveShop(next).state, turn: 36 }).shop).toBeNull()
-    expect(openScheduledShop({ ...leaveShop(next).state, turn: 37 }).shop).not.toBeNull()
+    expect(next.lastShopTurn).toBe(51)
+    expect(openScheduledShop({ ...leaveShop(next).state, turn: 65 }).shop).toBeNull()
+    expect(openScheduledShop({ ...leaveShop(next).state, turn: 66 }).shop).not.toBeNull()
+    expect(openScheduledShop({ ...state, turn: 40 }).lastShopTurn).toBe(40)
     const blocked = executeTurn({ ...closed, cells: Array(closed.cells.length).fill(null) }, 'left')
     expect(blocked.valid).toBe(false)
     expect(blocked.state.shop).toBeNull()
   })
 
   it('honors configured intervals and preserves the visit turn across save and resume', () => {
-    const state = { ...createInitialState(42, { ...DEFAULT_GAME_CONFIG, shopInterval: 3 }), turn: 7, xp: 20 }
+    const state = { ...createInitialState(42, { ...DEFAULT_GAME_CONFIG, shopInterval: 3 }), turn: 36 }
     const opened = openScheduledShop(state)
     const saved = persistedGameStateSchema.parse(leaveShop(opened).state)
-    expect(saved.lastShopTurn).toBe(7)
+    expect(saved.lastShopTurn).toBe(36)
     const resumed = { ...opened, ...saved }
-    expect(openScheduledShop({ ...resumed, turn: 9 }).shop).toBeNull()
-    expect(openScheduledShop({ ...resumed, turn: 10 }).shop).not.toBeNull()
+    expect(openScheduledShop({ ...resumed, turn: 38 }).shop).toBeNull()
+    expect(openScheduledShop({ ...resumed, turn: 39 }).shop).not.toBeNull()
     const { lastShopTurn: _lastShopTurn, ...legacyOpenShop } = opened
     const legacy = { ...opened, ...persistedGameStateSchema.parse(legacyOpenShop) }
-    expect(leaveShop(legacy).state.lastShopTurn).toBe(7)
+    expect(leaveShop(legacy).state.lastShopTurn).toBe(36)
+    const priorVisit = { ...saved, config: state.config, turn: 8, lastShopTurn: 7 }
+    expect(openScheduledShop({ ...priorVisit, turn: 9 }).shop).toBeNull()
+    expect(openScheduledShop({ ...priorVisit, turn: 10 }).shop).not.toBeNull()
   })
 
-  it('opens a separate shop turn after spawning when combat or a spell reaches 20 XP', () => {
+  it('opens after spawning at the scheduled turn, independently of combat or spell XP', () => {
     const initial = createInitialState(42)
     const player = initial.cells.find(monster => monster?.faction === 'player')!
     const enemy = initial.cells.find(monster => monster?.faction === 'enemy')!
     const cells = Array(initial.cells.length).fill(null)
     cells[0] = { ...player, atk: 100, movable: false }
     cells[1] = { ...enemy, hp: 1, movable: false }
-    const state = { ...initial, cells, xp: 18, turn: 7 }
+    const state = { ...initial, cells, xp: 18, turn: 34 }
 
     const combat = executeTurn(state, 'right')
     expect(combat.valid).toBe(true)
-    expect(combat.state).toMatchObject({ xp: 20, turn: 8, lastShopTurn: 8 })
-    expect(combat.state.shop).not.toBeNull()
+    expect(combat.state).toMatchObject({ xp: 20, turn: 35, lastShopTurn: null, shop: null })
     expect(combat.events.some(event => event.type === 'spawn')).toBe(true)
     expect(combat.state.spawnQueue.slice(0, -1)).toEqual(state.spawnQueue.slice(1))
     expect(combat.state.rngSeed).not.toBe(state.rngSeed)
-    const left = leaveShop(combat.state).state
-    expect(left).toMatchObject({ turn: 9, shop: null, lastShopTurn: 8 })
-    expect(left.cells).toEqual(combat.state.cells)
-    expect(left.spawnQueue).toEqual(combat.state.spawnQueue)
-
-    const spell = castSpell({ ...state, spellSlots: ['fireball', null, null, null] }, 0, [{ shape: 'cell', index: 1 }])
+    const spell = castSpell({ ...state, turn: 35, spellSlots: ['fireball', null, null, null] }, 0, [{ shape: 'cell', index: 1 }])
     expect(spell.valid).toBe(true)
-    expect(spell.state).toMatchObject({ xp: 20, turn: 7, lastShopTurn: null, shop: null })
+    expect(spell.state).toMatchObject({ xp: 20, turn: 35, lastShopTurn: null, shop: null })
     const movable = { ...spell.state, cells: spell.state.cells.with(0, { ...player, movable: true }) }
     const next = executeTurn(movable, 'right')
     expect(next.valid).toBe(true)
-    expect(next.state).toMatchObject({ turn: 8, lastShopTurn: 8 })
+    expect(next.state).toMatchObject({ turn: 36, lastShopTurn: 36 })
     expect(next.state.shop).not.toBeNull()
     expect(next.events.some(event => event.type === 'spawn')).toBe(true)
+    const left = leaveShop(next.state).state
+    expect(left).toMatchObject({ turn: 37, shop: null, lastShopTurn: 36 })
+    expect(left.cells).toEqual(next.state.cells)
+    expect(left.spawnQueue).toEqual(next.state.spawnQueue)
   })
 
   it('shows scheduled shop turns without consuming queued monsters', () => {
     const state = createInitialState(42, { ...DEFAULT_GAME_CONFIG, shopInterval: 3 })
     expect(getUpcomingTimeline(state, 4)).toEqual(state.spawnQueue.slice(1, 5))
+    expect(getUpcomingTimeline({ ...state, turn: 34 }, 5)).toEqual([
+      state.spawnQueue[1], { kind: 'shop' }, state.spawnQueue[2], state.spawnQueue[3], { kind: 'shop' }
+    ])
+    expect(getUpcomingTimeline({ ...state, turn: 40 }, 2)).toEqual([{ kind: 'shop' }, state.spawnQueue[1]])
     const scheduled = { ...state, turn: 8, lastShopTurn: 7 }
     expect(getUpcomingTimeline(scheduled, 7)).toEqual([
       state.spawnQueue[1], { kind: 'shop' }, state.spawnQueue[2],
@@ -202,15 +209,15 @@ describe('shop visits', () => {
 
   it('allows one normal move between shops at the minimum interval', () => {
     const config = { ...DEFAULT_GAME_CONFIG, shopInterval: 2 }
-    const opened = openScheduledShop({ ...createInitialState(42, config), turn: 7, xp: 20 })
+    const opened = openScheduledShop({ ...createInitialState(42, config), turn: 36 })
     const left = leaveShop(opened).state
-    expect(left.turn).toBe(8)
+    expect(left.turn).toBe(37)
     expect(left.shop).toBeNull()
 
     const move = executeTurn(left, 'left')
     expect(move.valid).toBe(true)
     expect(move.events.filter(event => event.type === 'spawn')).toHaveLength(1)
-    expect(move.state).toMatchObject({ turn: 9, lastShopTurn: 9 })
+    expect(move.state).toMatchObject({ turn: 38, lastShopTurn: 38 })
     expect(move.state.shop).not.toBeNull()
   })
 })

@@ -137,7 +137,7 @@ describe('game-over conditions', () => {
       [0, createMonster('player', 'player')],
       [1, createMonster('enemy', 'enemy')]
     ])
-    state.xp = 20
+    state.turn = 35
     const result = executeTurn(state, 'right')
     expect(result.state.gameOver).toBe(true)
     expect(result.state.gameOverReason).toBe('board-full')
