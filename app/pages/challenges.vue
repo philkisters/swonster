@@ -122,7 +122,7 @@
               {{ player.isRunning ? 'Currently running' : 'Finished' }}
             </span>
           </div>
-          <MenuScoreResult :username="player.username" :high-score="player.highScore!" :turn="player.turn ?? 0" />
+          <MenuScoreResult :username="player.username" :high-score="player.highScore!" :turn="player.turn ?? 0" :date="player.bestAt" />
         </li>
       </ol>
     </template>

@@ -42,14 +42,13 @@
         class="game-score-card"
         :class="{ 'game-score-card-incomplete': isIncomplete(game) }"
       >
-        <MenuScoreResult :username="view === 'best-global' ? (game.username ?? 'Unknown player') : undefined" :high-score="game.highScore" :turn="game.turn" />
-        <div class="game-score-meta">
-          <span>
-            {{ isIncomplete(game) ? 'Started' : 'Finished' }}
-            {{ formatDate(displayTime(game)) }}
-          </span>
-          <span>{{ formatDuration(game) }}</span>
-        </div>
+        <MenuScoreResult
+          :username="game.username ?? 'Unknown player'"
+          :high-score="game.highScore"
+          :turn="game.turn"
+          :date="displayTime(game)"
+          :date-label="isIncomplete(game) ? 'Started' : 'Finished'"
+        />
       </li>
     </ol>
   </section>
@@ -89,26 +88,6 @@ function isIncomplete(game: GameHistoryEntry): boolean {
 
 function displayTime(game: GameHistoryEntry): number {
   return isIncomplete(game) ? game.startTime : (game.endTime ?? game.startTime)
-}
-
-function formatDate(value: number): string {
-  if (!value) return 'Unknown date'
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  }).format(value)
-}
-
-function formatDuration(game: GameHistoryEntry): string {
-  const end = game.endTime ?? Date.now()
-  const totalSeconds = Math.max(0, Math.floor((end - game.startTime) / 1000))
-  const hours = Math.floor(totalSeconds / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
-  const seconds = totalSeconds % 60
-
-  if (hours) return `${hours}h ${minutes}m`
-  if (minutes) return `${minutes}m ${seconds}s`
-  return `${seconds}s`
 }
 
 async function refreshHistory() {
@@ -254,21 +233,6 @@ onMounted(async () => {
     0 0.5rem 1.5rem color-mix(in srgb, var(--ui-color-primary-950) 5%, transparent);
 }
 
-.game-score-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--ui-border);
-  color: var(--ui-text-muted);
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.game-score-meta span:last-child {
-  flex: 0 0 auto;
-}
-
 .game-score-error {
   color: var(--game-damage-text);
   text-align: center;
@@ -283,11 +247,6 @@ onMounted(async () => {
 @media (max-width: 400px) {
   .game-score-card {
     padding: 0.85rem;
-  }
-
-  .game-score-meta {
-    flex-direction: column;
-    gap: 0.25rem;
   }
 }
 </style>
